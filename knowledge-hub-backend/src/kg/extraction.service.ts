@@ -5,6 +5,7 @@ import { SystemMessage, HumanMessage } from '@langchain/core/messages';
 import type { BaseMessage } from '@langchain/core/messages';
 import { Runnable } from '@langchain/core/runnables';
 import { z } from 'zod';
+import { isNoisyEntityName } from './entity-filter';
 
 /** 实体类型枚举（去重键的一部分） */
 export const ENTITY_TYPES = ['person', 'org', 'tech', 'location', 'term', 'other'] as const;
@@ -76,17 +77,30 @@ export class ExtractionService {
     return this.postProcess(raw);
   }
 
-  /** 代码侧兜底：实体按 name+type 去重；关系两端必须存在于实体列表、去重、去掉自环 */
+  /** 代码侧兜底：实体名质量过滤 → 按 name+type 去重 → 关系两端必须存在于**保留后**的实体列表、去重、去掉自环 */
   private postProcess(raw: Extraction): Extraction {
-    const entityKeys = new Set(raw.entities.map((e) => `${e.type}|${e.name}`));
     const entities: EntityRef[] = [];
     const seen = new Set<string>();
+    let noisy = 0;
     for (const e of raw.entities) {
+      // 工单 26 §B：数量短语/裸年份不当实体（`1 家`/`30 个以上`/`2026 年`）
+      if (isNoisyEntityName(e.name)) {
+        noisy += 1;
+        continue;
+      }
       const key = `${e.type}|${e.name}`;
       if (seen.has(key)) continue;
       seen.add(key);
       entities.push(e);
     }
+    if (noisy > 0) {
+      this.logger.log(`抽取结果过滤噪声实体 ${noisy} 个（数量短语/裸年份）`);
+    }
+    /**
+     * ⚠️ 去重键必须从**过滤后**的 entities 重建：
+     * 若沿用过滤前的名单，指向被丢弃实体的关系会通过校验，最终在 Neo4j 里悬空。
+     */
+    const entityKeys = new Set(entities.map((e) => `${e.type}|${e.name}`));
     const relations = raw.relations.filter((r) => {
       if (!entityKeys.has(`${r.source.type}|${r.source.name}`)) return false;
       if (!entityKeys.has(`${r.target.type}|${r.target.name}`)) return false;

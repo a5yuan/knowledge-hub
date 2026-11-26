@@ -47,7 +47,7 @@ export class KgPipelineService implements OnModuleInit {
     // 1. 文档快照：查 Mongo 正文
     const content = await this.contentModel.findOne({ documentId: docId, deleted: false });
     if (!content || content.parse_state !== 'success' || !content.content) {
-      this.logger.log(
+      this.logger.warn(
         `文档不可构建图谱，跳过 docId=${docId} parse_state=${content?.parse_state ?? 'not_found'}`,
       );
       return;
@@ -57,7 +57,7 @@ export class KgPipelineService implements OnModuleInit {
     const maxChars = Number(this.config.get<number>('RAG_CHUNK_MAX_CHARS', 500));
     const chunks = await chunkMarkdown(content.content, maxChars);
     if (!chunks.length) {
-      this.logger.log(`正文分块为空，跳过 docId=${docId}`);
+      this.logger.warn(`正文分块为空，跳过 docId=${docId}`);
       return;
     }
     this.logger.log(`KG 分块完成 docId=${docId} 块数=${chunks.length} maxChars=${maxChars}`);
@@ -67,7 +67,22 @@ export class KgPipelineService implements OnModuleInit {
     for (const chunk of chunks) {
       extractions.push(await this.extraction.extract(chunk.content));
     }
-    this.logger.log(`KG 实体关系抽取完成 docId=${docId} 块数=${chunks.length}`);
+    const entityCount = extractions.reduce((s, e) => s + e.entities.length, 0);
+    const relationCount = extractions.reduce((s, e) => s + e.relations.length, 0);
+    this.logger.log(
+      `KG 实体关系抽取完成 docId=${docId} 块数=${chunks.length} 实体=${entityCount} 关系=${relationCount}`,
+    );
+    /**
+     * 工单 26 §A：零产出必须是 WARN 而不是静默。
+     *
+     * 管线此前只有成功路径打 LOG —— 文档抽不出实体会「正常完成」且无痕迹，
+     * 图谱检索对该文档永久无效，却没人能从日志里看出来。
+     */
+    if (entityCount === 0) {
+      this.logger.warn(
+        `KG 抽取零产出 docId=${docId} 块数=${chunks.length} —— 文档已写入图谱但无任何实体，图谱检索对该文档无效`,
+      );
+    }
 
     // 4. 构建图谱并写入 Neo4j（先删后写幂等）
     await this.kg.rebuildGraph({ docId, title: payload.title ?? '', chunks, extractions });
