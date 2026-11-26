@@ -26,6 +26,7 @@ import { rewriteQuery } from './tools/rewrite-query';
 import { webSearch } from './tools/web-search';
 import { retrieveGraph } from './tools/retrieve-graph';
 import { createSourceRegistry } from './tools/source-registry';
+import { stripHeadingOrdinals } from './context-text';
 import { safeDomain } from './tools/utils';
 import { EXCERPT_LEN } from './tools/constants';
 import type { ToolDeps } from './tools/types';
@@ -55,6 +56,8 @@ export type AiStreamEvent =
   | 'data-status'
   | 'data-plan'
   | 'data-memory'
+  /** 切题评估结果（四态逐条判定；降级时为 degraded=true 且 items 的 grade 为 null） */
+  | 'data-grade'
   | 'data-retrieve'
   | 'data-web-search'
   | 'data-graph'
@@ -144,7 +147,7 @@ const SYSTEM_PROMPT = `你是企业智能知识库的 AI 问答助手，可用�
 要求：
 - 回答使用中文、markdown 格式，简洁准确
 - 只依据资料中实际给出的内容作答，每处依据句尾标 [n]（n 为资料全局编号，图谱关系同样有编号）
-- **只能使用资料里出现过的编号**：资料只到 [2] 就绝不能写 [3]；没有资料可引就不标编号。编造编号比不标更糟——用户点开会发现文不对题
+- **编号必须落在本轮资料实际给出的范围内**：本轮给了几条资料，可用编号就只有 1 到该条数，超出范围的一律不要写；没有资料可引就不标编号。编造编号比不标更糟——用户点开会发现文不对题
 - 仅当本轮**实际检索过知识库**且确实没有相关信息时，才可告知用户「知识库中未检索到相关信息」，禁止用记忆或制度背景编造；本轮没有检索知识库时不得作此陈述（那会让用户误以为查过了）
 - 引用 Web 结果时在句末以 (来源: 域名) 标注
 - 工具不可用或无结果时如实告知，不要编造；若问题无需工具（闲聊、个人偏好），直接回答
@@ -351,12 +354,36 @@ export class AiAgentService {
       this.logger.log(
         `图谱预检 q="${plan.rewrittenQuery}" 实体=${kgEntities.length} 关系=${kgRelations.length} 并入=${kgMeaningful}`,
       );
-      /** 注入上下文的关系文本：让模型真的用上图谱，而不是只在界面上画一下 */
-      const graphText = kgMeaningful
-        ? `【知识图谱关联】\n${kgRelations
-            .slice(0, 10)
-            .map((r) => `${r.source} —${r.relation}→ ${r.target}`)
-            .join('\n')}`
+      /**
+       * 注入上下文的关系文本：让模型真的用上图谱，而不是只在界面上画一下。
+       *
+       * **每条关系必须登记来源并带 [n]**：SYSTEM_PROMPT 承诺「图谱关系同样有编号」
+       * 「回答此类问题优先引用对应 [n]」。若这里只拼纯文本，模型会照着承诺去编不存在的
+       * 编号 —— 实测「本轮来源 1 条却写出 [2][3]」，被 `CitationStreamFilter` 全部吞掉，
+       * 正文引用全空。登记格式与 `tools/retrieve-graph.ts` 保持一致（ref 用三元组做去重键），
+       * 两条路径对模型呈现的资料形态必须相同。
+       */
+      const graphLines: string[] = [];
+      if (kgMeaningful) {
+        for (const r of kgRelations.slice(0, 10)) {
+          const src = kgEntities.find((e) => e.name === r.source);
+          const tgt = kgEntities.find((e) => e.name === r.target);
+          const n = this.registerSource(sources, {
+            kind: 'graph',
+            title: `${r.source} —${r.relation}→ ${r.target}`,
+            ref: `graph:${r.source}->${r.relation}->${r.target}`,
+            excerpt:
+              (src?.description ?? tgt?.description ?? '').slice(0, EXCERPT_LEN) ||
+              undefined,
+            heading: null,
+          });
+          graphLines.push(
+            `[${n}] 图谱关系：${r.source}（${src?.type ?? 'unknown'}）—${r.relation}→ ${r.target}（${tgt?.type ?? 'unknown'}）`,
+          );
+        }
+      }
+      const graphText = graphLines.length
+        ? `【知识图谱关联】\n${graphLines.join('\n')}`
         : '';
 
       if (kbHit.items.length > 0) {
@@ -826,7 +853,7 @@ export class AiAgentService {
       }
       if (citeFilter.droppedCount > 0) {
         this.logger.warn(
-          `流式过滤丢掉了 ${citeFilter.droppedCount} 个越界引用编号（本轮来源 ${sources.length} 条）`,
+          `流式过滤丢掉了 ${citeFilter.droppedCount} 个越界引用编号 [${citeFilter.droppedList.join(',')}]（本轮来源 ${sources.length} 条）`,
         );
       }
 
@@ -1106,6 +1133,28 @@ export class AiAgentService {
     this.logger.log(
       `图谱预检 terms=[${queries.join(', ')}] → 实体=${entMap.size} 关系=${edgeMap.size}`,
     );
+    /**
+     * 锚定判据：兜底是「实体名 CONTAINS 查询词」的全库匹配，短词会跨概念命中
+     * （实测问「项目立项的预算审批流程」→ terms 含「流程」→ 命中钢铁业务的
+     * 「生产流程 —实现→ 操作少人化」，5 实体 / 8 关系全是噪声并被并入上下文）。
+     *
+     * 判据：**至少一个命中实体名必须是本轮改写查询的子串**。
+     * 「项目立项」在原问题里 → 保留；「生产流程」不在 → 整批否决、不并入图谱。
+     * 高炉那类场景不受影响：「高炉炼铁涉及哪些技术」的子串就是「高炉」，实体名恰好命中。
+     */
+    const normalizedQuery = fallbackQuery.trim();
+    const anchored = [...entMap.keys()].filter(
+      (name) => name.length >= 2 && normalizedQuery.includes(name),
+    );
+    if (anchored.length === 0) {
+      this.logger.log(
+        `图谱预检 兜底否决：命中实体名均不在原问题中（实体=${entMap.size} 关系=${edgeMap.size}），不并入上下文`,
+      );
+      return { entities: [], edges: [] };
+    }
+    this.logger.log(
+      `图谱预检 锚定通过：${anchored.slice(0, 5).join('、')}（共 ${anchored.length} 个）`,
+    );
     return { entities: [...entMap.values()], edges: [...edgeMap.values()] };
   }
 
@@ -1283,7 +1332,29 @@ grade 取值：
               ? `切题评估完成：可用 ${kept.length} 条 · 剔除不切题 ${dropped} 条`
               : `切题评估完成：${kept.length} 条均切题`,
       });
+      /**
+       * 切题评估结构化事件：`data-status` 只说「剔除 N 条」，看不到是哪些文档被判不切题。
+       * 面板要能把「召回 5 篇 → 可用 1 篇」的过程摊开，所以单独下发一次。
+       * 先于 `data-retrieve` 发：时间轴上评估在检索之前，且 retrieve 只带过滤后的结果。
+       *
+       * ⚠️ 必须在 `kept.length === 0` 的早退**之前**发：全量被判不切题正是最需要展示的
+       * 场景（召回 5 篇 → 可用 0 篇），早退会把这张卡整个吞掉。
+       */
+      this.emit(res, 'data-grade', {
+        total: items.length,
+        kept: kept.length,
+        dropped,
+        degraded: grades === null,
+        /** 逐条判定（过滤前的全量，按检索顺序）；grade=null 表示本轮降级未评 */
+        grades: items.map((it, i) => ({
+          index: i,
+          title: it.doc_title,
+          docId: it.doc_id,
+          grade: grades === null ? null : grades[i],
+        })),
+      });
       if (kept.length === 0) return { items: [], text: '' };
+
       const outItems: Array<{
         documentId: string;
         documentTitle: string;
@@ -1305,7 +1376,10 @@ grade 取值：
           excerpt: it.content.slice(0, EXCERPT_LEN),
           content: it.content,
         });
-        lines.push(`[${n}] ${it.doc_title}\n${it.content.slice(0, 500)}`);
+        // 送给模型的正文剥掉章节序号：`## 三、` 会被当成引用编号写成 `[3]`（见 context-text.ts）
+        lines.push(
+          `[${n}] ${it.doc_title}\n${stripHeadingOrdinals(it.content).slice(0, 500)}`,
+        );
       }
       return { items: outItems, text: lines.join('\n\n') };
     } catch (err) {
@@ -1444,6 +1518,19 @@ grade 取值：
        * 而这两个环节一旦判错，下游检索、引用、工具选择全链路都跟着变。
        */
       temperature: Number(this.config.get('UTILITY_TEMPERATURE', 0.1)),
+      /**
+       * qwen3.x 系列默认开启思考模式（返回 reasoning_content）。
+       *
+       * planner / grade 都是「输出结构化 JSON」的实时环节，思考链会把单次调用从 ~0.9s
+       * 拖到 ~9s：grade 的 `GRADE_TIMEOUT_MS` 默认 5s 必然触发，等于降级了个寂寞。
+       * 显式关闭。非 qwen3 端点（如 DeepSeek）不传，避免未知参数。
+       *
+       * 必须走 `modelKwargs`：实测顶层 `extra_body` 包裹无效（仍会思考 9s），
+       * 而 `thinking_budget: 0` 会被上游判为非法参数（要求正整数）。
+       */
+      ...(this.utilityModelName().startsWith('qwen3')
+        ? { modelKwargs: { enable_thinking: false } }
+        : {}),
       maxTokens,
       maxRetries: 0,
       configuration: {

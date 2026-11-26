@@ -62,8 +62,20 @@ export class CitationStreamFilter {
    */
   private dropped = 0;
 
+  /**
+   * 被丢弃的具体编号。
+   *
+   * 只凭个数无法区分「模型编了个 [9]」和「模型按顺序编了 [2][3]」——
+   * 前者是个别幻觉，后者说明它对「本轮有几条资料」有系统性误判，排查方向完全不同。
+   */
+  private droppedNumbers: number[] = [];
+
   get droppedCount(): number {
     return this.dropped;
+  }
+
+  get droppedList(): number[] {
+    return [...this.droppedNumbers];
   }
 
   constructor(private readonly validMax: () => number) {}
@@ -92,7 +104,10 @@ export class CitationStreamFilter {
         const n = Number(numeric[1]);
         // 合法编号保留，越界丢弃（只丢标记，正文一个字不动）
         if (n >= 1 && n <= this.validMax()) out += numeric[0];
-        else this.dropped += 1;
+        else {
+          this.dropped += 1;
+          this.droppedNumbers.push(n);
+        }
         this.pending = rest.slice(numeric[0].length);
         continue;
       }

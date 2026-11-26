@@ -79,6 +79,17 @@ export interface AiEventData {
     // data-retrieve
     query?: string
     items?: Array<{ documentId: string; documentTitle: string; excerpt: string }>
+    // data-grade（切题评估：过滤前全量的逐条四态判定；degraded=true 时 grade 全为 null）
+    total?: number
+    kept?: number
+    dropped?: number
+    degraded?: boolean
+    grades?: Array<{
+      index: number
+      title: string
+      docId: string
+      grade: 'on_topic' | 'partial' | 'off_topic' | null
+    }>
     // data-web-search
     results?: Array<{ title: string; url: string }>
     // data-graph（12 号工单：知识图谱实体关系子图；source/target 为实体名，可直接作 ECharts 节点 id）
@@ -109,6 +120,19 @@ export interface AiStreamHandlers {
   /** 工单 11：意图路由结果（五类意图 + 建议检索词） */
   onPlan?: (data: { intent: string; suggestedTerms: string[] }) => void
   onRetrieve?: (data: { query: string; items: Array<{ documentId: string; documentTitle: string; excerpt: string }> }) => void
+  /** 切题评估（四态逐条判定；先于 onRetrieve 触发，retrieve 只含过滤后结果） */
+  onGrade?: (data: {
+    total: number
+    kept: number
+    dropped: number
+    degraded: boolean
+    grades: Array<{
+      index: number
+      title: string
+      docId: string
+      grade: 'on_topic' | 'partial' | 'off_topic' | null
+    }>
+  }) => void
   onWebSearch?: (data: { query: string; results: Array<{ title: string; url: string }> }) => void
   /** 12 号工单：知识图谱实体关系子图（retrieve_graph 工具） */
   onGraph?: (data: {
@@ -217,6 +241,15 @@ export async function streamChat(
         break
       case 'data-plan':
         handlers.onPlan?.({ intent: d.intent ?? '', suggestedTerms: d.suggestedTerms ?? [] })
+        break
+      case 'data-grade':
+        handlers.onGrade?.({
+          total: d.total ?? 0,
+          kept: d.kept ?? 0,
+          dropped: d.dropped ?? 0,
+          degraded: d.degraded === true,
+          grades: d.grades ?? [],
+        })
         break
       case 'data-retrieve':
         handlers.onRetrieve?.({

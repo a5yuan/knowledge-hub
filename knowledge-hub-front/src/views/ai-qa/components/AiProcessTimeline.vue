@@ -20,6 +20,20 @@ export type AiTimelineItem =
     collapsed: boolean
   }
   | { kind: 'memory'; memories: Array<{ layer: 'user' | 'session'; text: string }>; done: boolean; collapsed: boolean }
+  | {
+    kind: 'grade'
+    /** 过滤前召回条数 */
+    total: number
+    /** 判定后保留条数 */
+    kept: number
+    /** 剔除条数（off_topic） */
+    dropped: number
+    /** 降级标记：轻量模型不可用时为 true，此时 grades 的 grade 全为 null */
+    degraded: boolean
+    grades: Array<{ index: number; title: string; docId: string; grade: 'on_topic' | 'partial' | 'off_topic' | null }>
+    done: boolean
+    collapsed: boolean
+  }
 
 export default {}
 </script>
@@ -84,6 +98,28 @@ function channelOn(item: Extract<AiTimelineItem, { kind: 'plan' }>, channel: 'kb
 
 function isLast(i: number): boolean {
   return i === props.items.length - 1
+}
+
+/** 切题评估卡头部文案：一眼看出「召回 N 篇 → 可用 M 篇」 */
+function gradeHeadText(item: Extract<AiTimelineItem, { kind: 'grade' }>): string {
+  if (item.degraded) return `已召回 ${item.total} 篇 · 评估降级，未做切题判断`
+  if (item.dropped > 0) return `已召回 ${item.total} 篇 · 可用 ${item.kept} 篇，剔除不切题 ${item.dropped} 篇`
+  return `已召回 ${item.total} 篇 · 均判定切题`
+}
+
+/** 四态标签文案 */
+function gradeLabel(grade: 'on_topic' | 'partial' | 'off_topic' | null): string {
+  if (grade === 'on_topic') return '切题'
+  if (grade === 'partial') return '部分相关'
+  if (grade === 'off_topic') return '不切题'
+  return '未评估'
+}
+
+function gradeTagType(grade: 'on_topic' | 'partial' | 'off_topic' | null): 'success' | 'warning' | 'info' | 'danger' {
+  if (grade === 'on_topic') return 'success'
+  if (grade === 'partial') return 'warning'
+  if (grade === 'off_topic') return 'danger'
+  return 'info'
 }
 
 function toggle(item: AiTimelineItem): void {
@@ -188,6 +224,27 @@ function toggle(item: AiTimelineItem): void {
               </li>
             </ol>
             <p v-else class="graph-empty">图谱中未命中相关实体关系，可展开文档检索结果查看。</p>
+          </div>
+        </template>
+
+        <!-- 切题评估卡（data-grade）：召回 → 逐条四态判定 → 剔除不切题 -->
+        <template v-else-if="item.kind === 'grade'">
+          <div class="card-head toggle" @click="toggle(item)">
+            <el-tag size="small" type="success" effect="light">评估</el-tag>
+            <span class="head-text">{{ gradeHeadText(item) }}</span>
+            <span v-if="item.dropped > 0" class="head-count">{{ item.dropped }}</span>
+            <span class="fold-arrow">{{ item.collapsed ? '⌄' : '⌃' }}</span>
+          </div>
+          <div v-show="!item.collapsed" class="card-body">
+            <p v-if="item.degraded" class="grade-note">
+              轻量模型不可用，本轮未做切题判断，资料全量进入上下文（可用性优先）。
+            </p>
+            <ol class="result-list grade-list">
+              <li v-for="g in item.grades" :key="g.index" class="grade-row" :class="`g-${g.grade ?? 'unknown'}`">
+                <el-tag size="small" :type="gradeTagType(g.grade)" effect="plain">{{ gradeLabel(g.grade) }}</el-tag>
+                <span class="grade-title">{{ g.title }}</span>
+              </li>
+            </ol>
           </div>
         </template>
 
@@ -431,6 +488,39 @@ function toggle(item: AiTimelineItem): void {
   color: #8b5cf6;
   background: #f5f3ff;
   border-color: #ddd6fe;
+}
+
+/* 切题评估卡：逐条四态判定 */
+.grade-list {
+  padding-left: 0;
+  list-style: none;
+}
+
+.grade-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+}
+
+/* 不切题的条目整体降权，一眼能跳过 */
+.grade-row.g-off_topic .grade-title {
+  color: #c0c4cc;
+  text-decoration: line-through;
+}
+
+.grade-title {
+  font-size: 12px;
+  color: #606266;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.grade-note {
+  margin: 0 0 6px;
+  font-size: 12px;
+  color: #e6a23c;
 }
 
 .graph-mini {

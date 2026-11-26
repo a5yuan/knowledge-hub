@@ -171,6 +171,19 @@ async function onSend(text: string): Promise<void> {
           timeline.value.push({ kind: 'plan', intent: d.intent, suggestedTerms: d.suggestedTerms })
           void nextTick(scrollBottom)
         },
+        onGrade: (d) => {
+          timeline.value.push({
+            kind: 'grade',
+            total: d.total,
+            kept: d.kept,
+            dropped: d.dropped,
+            degraded: d.degraded,
+            grades: d.grades,
+            done: true,
+            collapsed: true,
+          })
+          void nextTick(scrollBottom)
+        },
         onRetrieve: (d) => {
           timeline.value.push({
             kind: 'retrieve',

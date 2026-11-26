@@ -13,6 +13,7 @@
  * 它们只被本工具使用（grep 确认无其它调用点）。
  */
 import type { VisibilityScope } from '../../es/visibility-scope';
+import { stripHeadingOrdinals } from '../context-text';
 import type {
   ChunkGrade,
   KnowledgeItem,
@@ -82,7 +83,8 @@ export async function retrieveKnowledge(
         content: it.content,
       });
       lines.push(
-        `[${n}] ${it.doc_title}\n${it.content.slice(0, KNOWLEDGE_CONTENT_SLICE)}`,
+        // 剥掉章节序号，避免 `## 三、` 被当成引用编号（见 ai/context-text.ts）
+        `[${n}] ${it.doc_title}\n${stripHeadingOrdinals(it.content).slice(0, KNOWLEDGE_CONTENT_SLICE)}`,
       );
     }
     const label = gradeLabel(overall);
