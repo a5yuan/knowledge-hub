@@ -9,6 +9,16 @@ export interface GraphInput {
   title: string;
   chunks: Chunk[];
   extractions: Extraction[];
+  /**
+   * 文档归属与可见性快照（工单 29）：必须落到 `Document` 节点上，
+   * 否则图谱查询无从判断"这个节点属于谁"。缺失时按最保守值处理（非公开、无团队）。
+   */
+  visibility?: {
+    authorId: string | null;
+    teamId: string | null;
+    status: number;
+    isPublic: boolean;
+  };
 }
 
 /** 聚合搜索命中：实体 */
@@ -123,11 +133,26 @@ export class KgService {
    * ② Entity 节点（MERGE 按 name+type 去重）+ MENTIONS
    * ③ Entity 间 RELATED_TO
    */
-  private async buildGraph({ docId, title, chunks, extractions }: GraphInput): Promise<void> {
-    // ① 文档节点 → chunk 节点 → HAS_CHUNK
+  private async buildGraph({
+    docId,
+    title,
+    chunks,
+    extractions,
+    visibility,
+  }: GraphInput): Promise<void> {
+    /**
+     * ① 文档节点 → chunk 节点 → HAS_CHUNK
+     *
+     * 工单 29：归属与可见性必须落在 Document 节点上，否则查询侧无从过滤。
+     * 缺失快照时按最保守值写（非公开、无团队、非发布态）——宁可看不见，也不要漏。
+     */
     await this.neo4j.run(
       `MERGE (d:Document {docId: $docId})
-       SET d.title = $title
+       SET d.title = $title,
+           d.author_id = $authorId,
+           d.team_id = $teamId,
+           d.status = $status,
+           d.is_public = $isPublic
        WITH d
        UNWIND $chunks AS c
        MERGE (chk:Chunk {docId: $docId, chunkIndex: c.index})
@@ -136,6 +161,10 @@ export class KgService {
       {
         docId,
         title,
+        authorId: visibility?.authorId ?? null,
+        teamId: visibility?.teamId ?? null,
+        status: visibility?.status ?? 0,
+        isPublic: visibility?.isPublic ?? false,
         chunks: chunks.map((c) => ({ index: c.index, content: c.content })),
       },
     );
@@ -152,11 +181,18 @@ export class KgService {
     );
     if (mentions.length) {
       await this.neo4j.run(
+        /**
+         * 工单 29：描述从实体节点下沉到 MENTIONS 边上（每条提及一份）。
+         *
+         * 原实现 `SET e.description = coalesce(m.description, e.description)` 是后写覆盖：
+         * 同一实体在两篇文档里有不同描述时，谁后写谁赢，跨团队读到的就是别人的描述。
+         * 现在实体节点不再写 description（保留旧值作兼容读取兜底），查询按可见文档取。
+         */
         `UNWIND $mentions AS m
          MATCH (chk:Chunk {docId: m.docId, chunkIndex: m.chunkIndex})
          MERGE (e:Entity {name: m.name, type: m.type})
-         SET e.description = coalesce(m.description, e.description)
-         MERGE (chk)-[:MENTIONS]->(e)`,
+         MERGE (chk)-[mr:MENTIONS]->(e)
+         SET mr.description = coalesce(m.description, mr.description)`,
         { mentions },
       );
     }
@@ -173,12 +209,26 @@ export class KgService {
     );
     if (rels.length) {
       await this.neo4j.run(
+        /**
+         * 工单 29 + ADR 0001：边上必须记"谁声明过这条关系"。
+         *
+         * 实体是全局共享的（同名同类型合并），一条关系可能由多篇文档断言。
+         * 可见性判定为「`rel.docs` 与可见文档有交集」，所以这里要做的是**累积来源**，
+         * 不是覆盖：同一 `(a, relation, b)` 被第二篇文档提及时追加 docId。
+         * 旧边（`rel.docs` 为 null）一律不可见（fail-closed），靠重建补齐。
+         */
         `UNWIND $rels AS r
          MATCH (a:Entity {name: r.sourceName, type: r.sourceType})
          MATCH (b:Entity {name: r.targetName, type: r.targetType})
          MERGE (a)-[rel:RELATED_TO]->(b)
-         ON CREATE SET rel.relation = r.relation`,
-        { rels },
+         ON CREATE SET rel.relation = r.relation, rel.docs = [$docId]
+         ON MATCH SET rel.docs =
+           CASE
+             WHEN rel.docs IS NULL THEN [$docId]
+             WHEN $docId IN rel.docs THEN rel.docs
+             ELSE rel.docs + $docId
+           END`,
+        { rels, docId },
       );
     }
 

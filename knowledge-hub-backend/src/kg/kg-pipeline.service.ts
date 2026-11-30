@@ -85,7 +85,22 @@ export class KgPipelineService implements OnModuleInit {
     }
 
     // 4. 构建图谱并写入 Neo4j（先删后写幂等）
-    await this.kg.rebuildGraph({ docId, title: payload.title ?? '', chunks, extractions });
+    /**
+     * 工单 29：归属与可见性随消息负载带进来（`dispatchPublish` / `reindex-doc.mjs`
+     * 都投这四个字段）。落到 Document 节点上，查询侧才有判据可用。
+     */
+    await this.kg.rebuildGraph({
+      docId,
+      title: payload.title ?? '',
+      chunks,
+      extractions,
+      visibility: {
+        authorId: payload.authorId ?? null,
+        teamId: payload.teamId ?? null,
+        status: payload.status ?? 1,
+        isPublic: payload.isPublic ?? false,
+      },
+    });
     this.logger.log(`KG 管线完成 docId=${docId}`);
   }
 }
