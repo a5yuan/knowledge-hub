@@ -48,7 +48,7 @@ export interface DocumentIndexPayload {
   publishedAt: string;
 }
 
-/** 队列消费者回调：抛错视为消费失败（错误日志 + ack 丢弃，不重投） */
+/** 队列消费者回调：抛错先有限重试（3 次），仍失败则 ack 丢弃，由对账兜底 */
 export type ConsumeHandler = (payload: unknown) => Promise<void>;
 
 /**
@@ -106,7 +106,7 @@ export class MqService implements OnModuleInit, OnModuleDestroy {
     this.logger.log(`消息已投递 exchange=${exchange} routingKey=${routingKey} docId=${payload.docId}`);
   }
 
-  /** 消费：监听队列，prefetch=1 手动 ack；失败仅记日志后 ack 丢弃，避免毒消息阻塞队列（TODO 二期 DLQ） */
+  /** 消费：监听队列，prefetch=1 手动 ack；失败重试 3 次后 ack 丢弃，避免毒消息阻塞队列（DLQ 见工单 30 边界） */
   async consume(queue: string, handler: ConsumeHandler): Promise<void> {
     if (!this.channel) {
       throw new Error('RabbitMQ 通道未初始化');
@@ -124,13 +124,36 @@ export class MqService implements OnModuleInit, OnModuleDestroy {
           return;
         }
         const docId = (payload as DocumentPublishPayload)?.docId ?? '-';
-        try {
-          await handler(payload);
-          this.channel?.ack(msg);
-          this.logger.log(`消息消费完成 queue=${queue} docId=${docId}`);
-        } catch (err) {
-          this.logger.error(`消费失败 queue=${queue} docId=${docId}: ${(err as Error).message}`);
-          this.channel?.ack(msg);
+        /**
+         * 工单 30：有限重试（3 次，1s/2s/4s 退避）。
+         *
+         * 消费失败此前直接 ack 丢弃 —— 一次超时或连接抖动就等于这条文档永久缺失，
+         * 而「发布那一刻消费者没起来」在 26 号工单里真发生过。重试对下游是安全的：
+         * 三个消费者都是幂等写（图谱先删后写、分块先删后写、快照 upsert）。
+         * 仍失败则 ack 丢弃 + ERROR（不阻塞队列），由对账（reconcile-index）兜底。
+         */
+        const MAX_ATTEMPTS = 3;
+        for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
+          try {
+            await handler(payload);
+            this.channel?.ack(msg);
+            this.logger.log(`消息消费完成 queue=${queue} docId=${docId} attempt=${attempt}`);
+            return;
+          } catch (err) {
+            const message = (err as Error).message;
+            if (attempt < MAX_ATTEMPTS) {
+              const wait = 1000 * 2 ** (attempt - 1);
+              this.logger.warn(
+                `消费失败 queue=${queue} docId=${docId} attempt=${attempt}/${MAX_ATTEMPTS}，${wait}ms 后重试: ${message}`,
+              );
+              await new Promise((r) => setTimeout(r, wait));
+              continue;
+            }
+            this.logger.error(
+              `消费失败 queue=${queue} docId=${docId} attempts=${MAX_ATTEMPTS}: ${message}（已 ack 丢弃，等对账修复）`,
+            );
+            this.channel?.ack(msg);
+          }
         }
       },
       { prefetch: 1 },

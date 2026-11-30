@@ -3,9 +3,10 @@ import { ConfigService } from '@nestjs/config';
 
 /**
  * 消费失败语义测试：为什么重要——
- * 消费失败（如 Neo4j/ES 不可用）若走 nack/重投会让毒消息无限阻塞队列，
- * 项目约定是「错误日志（含 docId）+ ack 丢弃」，本组用例固化该约定：
- * 任何人把 ack 改成 nack/重投、或删掉 JSON 解析兜底，测试必须变红。
+ * 消费失败（如 Neo4j/ES 不可用）若走 nack/无限重投会让毒消息阻塞队列。
+ * 工单 30 的约定是「有限重试 3 次（1s/2s/4s 退避），仍失败则 ERROR + ack 丢弃」，
+ * 丢掉的由对账（reconcile-index）兜底。本组用例固化该约定：
+ * 任何人改成无限重投、或删掉 JSON 解析兜底，测试必须变红。
  */
 const mockChannel = {
   assertExchange: jest.fn().mockResolvedValue(undefined),
@@ -50,17 +51,29 @@ describe('MqService 消费失败语义（毒消息不阻塞队列）', () => {
     onMessage = mockChannel.consume.mock.calls.at(-1)![1] as typeof onMessage;
   });
 
-  it('消费失败：handler 抛错被吞掉（仅记日志），消息 ack 且绝不 nack/重投', async () => {
+  it('首次失败后重试成功：ack 一次，不 nack', async () => {
     handler.mockRejectedValueOnce(new Error('Neo4j ServiceUnavailable: 连接失败'));
     const msg = deliver({ docId: '7504813748293472256' });
 
     await expect(onMessage(msg)).resolves.toBeUndefined();
 
-    expect(handler).toHaveBeenCalledTimes(1);
+    expect(handler).toHaveBeenCalledTimes(2);
     expect(mockChannel.ack).toHaveBeenCalledTimes(1);
     expect(mockChannel.ack).toHaveBeenCalledWith(msg);
     expect(mockChannel.nack).not.toHaveBeenCalled();
   });
+
+  it('连续失败：重试 3 次后 ack 丢弃，绝不 nack/无限重投', async () => {
+    handler.mockRejectedValue(new Error('Neo4j ServiceUnavailable: 连接失败'));
+    const msg = deliver({ docId: '7504813748293472256' });
+
+    await expect(onMessage(msg)).resolves.toBeUndefined();
+
+    expect(handler).toHaveBeenCalledTimes(3);
+    expect(mockChannel.ack).toHaveBeenCalledTimes(1);
+    expect(mockChannel.ack).toHaveBeenCalledWith(msg);
+    expect(mockChannel.nack).not.toHaveBeenCalled();
+  }, 15_000);
 
   it('消费成功：ack 一次', async () => {
     handler.mockResolvedValueOnce(undefined);
