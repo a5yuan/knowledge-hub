@@ -549,7 +549,21 @@ export class DocumentService {
         }
         doc.status = STATUS_ARCHIVED;
         await this.documentRepo.save(doc);
-        void this.clearThreeIndexes(docId);
+        /**
+         * 工单 30：清理失败必须**可被发现**。
+         *
+         * 原实现是 `void this.clearThreeIndexes(docId)` —— 返回值里的失败项直接丢掉，
+         * 只剩一条普通日志。归档语义是「不再出现」，可索引残留会让它继续被召回，
+         * 而用户在日志里看不到任何异常。这里等结果，并把失败项打成结构化 ERROR
+         * （对账脚本按同样的字段捞：`indexCleanupFailed=docId,索引名`）。
+         */
+        const failedIndexes = await this.clearThreeIndexes(docId);
+        if (failedIndexes.length > 0) {
+          this.logger.error(
+            `indexCleanupFailed docId=${docId} indexes=${failedIndexes.join(',')} ` +
+              `归档已落库，但索引残留会让该文档继续被召回，需对账修复`,
+          );
+        }
         // 19 号工单：审计埋点（索引清理是 fire-and-forget，日志不等它）
         await this.operation.record({
             action: 'archive',
