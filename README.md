@@ -568,4 +568,6 @@ pnpm install && pnpm dev             # http://localhost:5173
 - `knowledge-hub-backend/.trae/documents/` —— 12 份模块设计文档（数据库映射、发布 RAG 管线、KG 管线、KG 检索 API、状态流转与审核、全文检索管线、全文检索过滤高亮、MinerU 上传解析、用户鉴权、邮箱验证与密码重置、团队模块、RAG 检索问答）
 - `knowledge-hub-backend/doc/` —— 模块执行记录（`rbac-权限模块工单.md`）
 - `knowledge-hub-front/docs/adr/` —— 前端架构决策记录（0001~0006）
+- `docs/adr/` —— 仓库级架构决策（与前端那份分开编号）：0001 图谱关系可见性按声明来源判定、0002 索引可见性属性靠事件更新而非重建
+- `GLOSSARY.md` —— 领域术语：文档可见性 / 可见性作用域 / 关系可见性 / 索引陈旧 / 对账 / 权限码
 - `knowledge-hub-front/.scratch/knowledge-hub-mvp/spec.md` —— MVP 需求与 REST 契约（唯一事实来源）

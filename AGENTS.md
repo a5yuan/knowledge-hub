@@ -49,7 +49,7 @@ pnpm install && pnpm dev                     # http://localhost:5173（用 local
 | 改文档 CRUD / 审核流转 | `docs/engineering/subsystems/document.md` |
 | **写任何时间边界、时区相关逻辑** | `docs/engineering/pitfalls.md` §三 **必读** |
 | 本机怪象（代理 / 中文乱码 / 启动慢 / 容器 / lint） | `docs/engineering/pitfalls.md` §一~§二 |
-| 找设计背景（"当初为什么这么设计"） | `knowledge-hub-backend/.trae/documents/`（12 份，已入库） |
+| 找设计背景（"当初为什么这么设计"）、术语定义 | `docs/adr/`（跨端）、`GLOSSARY.md`、`knowledge-hub-backend/.trae/documents/`（12 份，已入库） |
 | 找前端架构决策 | `knowledge-hub-front/docs/adr/`（0001~0006，已入库） |
 | 找历史工单 / 联调契约 | `backend-integration/issues/`、`backend-integration/spec.md`（**本地私有，不在仓库**） |
 
