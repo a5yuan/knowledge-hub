@@ -164,6 +164,32 @@ export class DocIndexService {
         );
     }
 
+    /**
+     * 字段级更新（工单 28、ADR 0002）：只改索引里的属性，不重建正文、不重新分块。
+     *
+     * 文档不在索引里（从未发布过）时直接跳过并记日志 —— **不补建**：补建会造出一条
+     * 没有正文的快照，检索里会出现一个点进去是空的命中项。
+     * 返回是否真的更新了，供调用方决定要不要继续同步别的索引。
+     */
+    async updateMeta(docId: string, fields: Record<string, unknown>): Promise<boolean> {
+        await this.ensureReady();
+        try {
+            await this.es.getClient().update({
+                index: DOC_INDEX,
+                id: docId,
+                doc: fields,
+                refresh: true,
+            });
+            return true;
+        } catch (err) {
+            if ((err as { meta?: { statusCode?: number } }).meta?.statusCode === 404) {
+                this.logger.warn(`文档不在 kh_document 索引中，跳过属性更新 docId=${docId}`);
+                return false;
+            }
+            throw err;
+        }
+    }
+
     /** 删除某文档的全文快照（文档删除时调用；不存在则删 0 条，幂等） */
     async removeDoc(docId: string): Promise<void> {
         await this.ensureReady();

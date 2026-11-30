@@ -128,6 +128,16 @@ export class KgService {
 
   constructor(private readonly neo4j: Neo4jService) { }
 
+  /**
+   * 字段级更新 Document 节点（工单 28）：标题/可见性变化时同步，不重建图。
+   *
+   * 节点不存在（文档从未进图）时 MATCH 空转，无副作用 —— 不补建，补建出来是一个
+   * 没有 Chunk 的空文档节点。
+   */
+  async updateDocMeta(docId: string, props: Record<string, unknown>): Promise<void> {
+    await this.neo4j.run(`MATCH (d:Document {docId: $docId}) SET d += $props`, { docId, props });
+  }
+
   /** 发布幂等入口（对齐 RAG"先删后写"）：先清旧图再构建 */
   async rebuildGraph(input: GraphInput): Promise<void> {
     await this.removeDocGraph(input.docId);

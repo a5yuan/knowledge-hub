@@ -139,6 +139,37 @@ export class VectorIndexService {
         this.logger.log(`ES 写入完成 index=${CHUNK_INDEX} docId=${docId} chunks=${chunks.length}`);
     }
 
+    /**
+     * 字段级更新分块属性（工单 28、ADR 0002）：可见性/标题变了只改这些字段，
+     * **不重新分块、不重新嵌入** —— 改一个团队字段不该触发 embedding 作业。
+     *
+     * 用 `update_by_query` + painless `putAll`：字段集由调用方决定，避免为每种组合
+     * 写一条脚本。`conflicts: 'proceed'` 让并发写入不阻塞（同文档的属性更新本就收敛到 PG 最新值）。
+     */
+    async updateChunkMeta(
+        docId: string,
+        fields: Record<string, unknown>,
+    ): Promise<{ updated: number; took: number }> {
+        await this.ensureReady();
+        const resp = await this.es.getClient().updateByQuery({
+            index: CHUNK_INDEX,
+            query: { term: { doc_id: docId } },
+            script: {
+                lang: 'painless',
+                source: 'ctx._source.putAll(params.fields)',
+                params: { fields },
+            },
+            conflicts: 'proceed',
+            refresh: true,
+        });
+        const updated = Number(resp.updated ?? 0);
+        const took = Number(resp.took ?? 0);
+        this.logger.log(
+            `ES 切块属性更新 index=${CHUNK_INDEX} docId=${docId} fields=${Object.keys(fields).join(',')} updated=${updated} took=${took}ms`,
+        );
+        return { updated, took };
+    }
+
     /** 删除某文档全部切块（document.remove 调用；不存在则删 0 条，幂等） */
     async removeDocChunks(docId: string): Promise<void> {
         await this.ensureReady();

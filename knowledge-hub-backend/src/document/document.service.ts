@@ -36,6 +36,7 @@ import {
 import { VectorIndexService } from '../es/vector-index.service';
 import { DocIndexService } from '../es/doc-index.service';
 import { isDocVisible, type VisibilityScope } from '../es/visibility-scope';
+import { diffAttributeChanges, type AttributeField } from './attribute-diff';
 import { KgService } from '../kg/kg.service';
 import { TagsService } from '../doc-meta/tags.service';
 import { OperationService } from '../operation/operation.service';
@@ -703,6 +704,17 @@ export class DocumentService {
         if (saved.status === 1 && prevStatus !== 1) {
             void this.dispatchPublish(saved);
             void this.dispatchIndex(saved);
+        } else {
+            /**
+             * 工单 28 + ADR 0002：非「首次发布」的路径上，属性变更只更新索引里的字段。
+             *
+             * 此前这里没有任何分支 —— 已发布文档改团队/标题之后，索引永远停留在首次发布
+             * 时的值：旧团队仍能召回到它（越权），新团队召回不到（漏召回），引用卡片显示旧标题。
+             */
+            const changed = diffAttributeChanges(before, snapshotOf(saved));
+            if (changed.length > 0) {
+                await this.syncIndexAttributes(saved, changed);
+            }
         }
         // 19 号工单：审计埋点（变更摘要取自 before/after 快照 diff）
         const changes = describeDocumentChanges(before, snapshotOf(saved));
@@ -747,6 +759,57 @@ export class DocumentService {
             actor: user,
         });
         return { success: true };
+    }
+
+    /**
+     * 把属性变更同步到三套索引（工单 28、ADR 0002）。
+     *
+     * 逐项独立 try/catch：索引不可用时降级为 ERROR 日志，不阻断保存本身
+     * —— 但这正是「对账（工单 30）是必要组成而不是可选项」的原因。
+     */
+    private async syncIndexAttributes(doc: KhDocument, changed: AttributeField[]): Promise<void> {
+        const set = new Set(changed);
+        const docFields: Record<string, unknown> = {};
+        if (set.has('title')) docFields.title = doc.title;
+        if (set.has('summary')) docFields.summary = doc.summary;
+        if (set.has('category_id')) docFields.category_id = doc.category_id;
+        if (set.has('team_id')) docFields.team_id = doc.team_id;
+        if (set.has('is_public')) docFields.is_public = doc.is_public;
+        if (set.has('status')) docFields.status = doc.status;
+
+        // 分块只冗余可见性四字段与标题，摘要/分类/目录不存
+        const chunkFields: Record<string, unknown> = {};
+        if (set.has('title')) chunkFields.doc_title = doc.title;
+        if (set.has('team_id')) chunkFields.team_id = doc.team_id;
+        if (set.has('is_public')) chunkFields.is_public = doc.is_public;
+        if (set.has('status')) chunkFields.status = doc.status;
+
+        const neo4jFields: Record<string, unknown> = {};
+        if (set.has('title')) neo4jFields.title = doc.title;
+        if (set.has('team_id')) neo4jFields.team_id = doc.team_id;
+        if (set.has('is_public')) neo4jFields.is_public = doc.is_public;
+        if (set.has('status')) neo4jFields.status = doc.status;
+
+        const tasks: Array<[string, () => Promise<unknown>]> = [
+            ['kh_document', () => this.docIndex.updateMeta(doc.id, docFields)],
+        ];
+        if (Object.keys(chunkFields).length > 0) {
+            tasks.push(['kh_chunk', () => this.vectorIndex.updateChunkMeta(doc.id, chunkFields)]);
+        }
+        if (Object.keys(neo4jFields).length > 0) {
+            tasks.push(['neo4j', () => this.kg.updateDocMeta(doc.id, neo4jFields)]);
+        }
+
+        for (const [index, run] of tasks) {
+            try {
+                await run();
+            } catch (err) {
+                this.logger.error(
+                    `属性同步失败 index=${index} docId=${doc.id} fields=${changed.join(',')}: ${(err as Error).message}`,
+                );
+            }
+        }
+        this.logger.log(`属性同步完成 docId=${doc.id} fields=${changed.join(',')}`);
     }
 
     /**
