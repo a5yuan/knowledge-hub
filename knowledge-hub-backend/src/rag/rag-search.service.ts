@@ -242,6 +242,8 @@ export class RagSearchService {
     const fuseMs = Date.now() - fuseStart;
 
     let items: RagSearchItem[] | undefined;
+    /** 工单 33 P3：记录分数来源——阈值只能用在 rerank 生效的分支上（量纲不同） */
+    let rerankApplied = false;
     let rerankMs = 0;
     // 4. Reranker 精排；失败/关闭时降级为 RRF 顺序截断（工单 13：精排单独观察）
     if (useRerank && candidates.length > 0) {
@@ -261,6 +263,7 @@ export class RagSearchService {
       );
       rerankMs = Date.now() - rerankStart;
       if (reranked && reranked.length > 0) {
+        rerankApplied = true;
         items = reranked
           .filter((r) => r.index >= 0 && r.index < candidates.length)
           .map((r, i) => ({
@@ -296,7 +299,7 @@ export class RagSearchService {
     const threshold = Number(
       this.config.get<string>('RAG_SCORE_THRESHOLD') ?? 0,
     );
-    if (Number.isFinite(threshold) && threshold > 0 && items.length > 0) {
+    if (rerankApplied && Number.isFinite(threshold) && threshold > 0 && items.length > 0) {
       items = items.filter((it) => it.score >= threshold);
     }
 

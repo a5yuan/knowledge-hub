@@ -182,6 +182,21 @@ describe('RagSearchService（混合检索编排）', () => {
     expect(result.items[0]).toMatchObject({ doc_id: 'c', score: 0.95 });
   });
 
+  it('工单 33 P3：rerank 降级时不套用阈值（rrfScore 与 relevance 不同量纲）', async () => {
+    config.get.mockImplementation((key: string) =>
+      key === 'RAG_SCORE_THRESHOLD' ? '0.6' : undefined,
+    );
+    vectorIndex.knnSearch.mockResolvedValue([hit('a', 0)]);
+    vectorIndex.textSearch.mockResolvedValue([hit('b', 0)]);
+    // rerank 返回 null = 降级，走 rrfScore（上限约 0.033）
+    rerank.rerank.mockResolvedValue(null);
+
+    const result = await service.search('测试问题', 5, true);
+
+    // 阈值 0.6 若被套用，这里会被全部过滤成空 —— 与「真的没有内容」不可区分
+    expect(result.items.length).toBeGreaterThan(0);
+  });
+
   it('双路均无结果：返回空 items', async () => {
     vectorIndex.knnSearch.mockResolvedValue([]);
     vectorIndex.textSearch.mockResolvedValue([]);
