@@ -117,6 +117,32 @@ describe('OperationService 审计写入与查询语义', () => {
       expect(res).toEqual({ list: [], total: 0, page: 1, pageSize: 10 });
     });
 
+    it('非管理员只查自己的操作（防止 target_title 泄露他人文档标题）', async () => {
+      const qb = makeQb([], 0);
+      repo.createQueryBuilder.mockReturnValue(qb);
+
+      await svc.findAll({ page: 1, pageSize: 10 } as QueryOperationLogDto, {
+        userId: '1000000000000000003',
+        isAdmin: false,
+      });
+
+      const calls = qb.andWhere.mock.calls.map((c) => String(c[0]));
+      expect(calls.some((sql) => sql.includes('log.user_id = :viewerId'))).toBe(true);
+    });
+
+    it('管理员不强制按本人过滤（可查全量审计）', async () => {
+      const qb = makeQb([], 0);
+      repo.createQueryBuilder.mockReturnValue(qb);
+
+      await svc.findAll({ page: 1, pageSize: 10 } as QueryOperationLogDto, {
+        userId: '1000000000000000001',
+        isAdmin: true,
+      });
+
+      const calls = qb.andWhere.mock.calls.map((c) => String(c[0]));
+      expect(calls.some((sql) => sql.includes('viewerId'))).toBe(false);
+    });
+
     it('三个筛选走参数化 andWhere，分页偏移正确', async () => {
       const qb = makeQb();
       repo.createQueryBuilder.mockReturnValueOnce(qb);

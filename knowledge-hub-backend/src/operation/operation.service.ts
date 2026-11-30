@@ -66,7 +66,10 @@ export class OperationService {
    * 分页查询（created_at DESC）。
    * 无需 JOIN：user_name / target_title 已是冗余快照 —— 这是冗余字段的直接收益。
    */
-  async findAll(query: QueryOperationLogDto) {
+  async findAll(
+    query: QueryOperationLogDto,
+    viewer?: { userId: string; isAdmin: boolean },
+  ) {
     const { page = 1, pageSize = 20, action, user_id, target_type } = query;
     const qb = this.logRepo
       .createQueryBuilder('log')
@@ -77,7 +80,16 @@ export class OperationService {
     if (action !== undefined) {
       qb.andWhere('log.action = :action', { action });
     }
-    if (user_id !== undefined) {
+    /**
+     * 工单 31 收尾：非管理员只能看自己的操作。
+     *
+     * 日志行里带 `target_title`（文档标题快照），全员可见等于把别人团队文档的标题
+     * 泄露给所有人 —— 实测 reviewer 的日志里出现了「紫晶项目预算审批（团队内）」，
+     * 而他对那篇文档无权阅读。管理员不受限。
+     */
+    if (viewer && !viewer.isAdmin) {
+      qb.andWhere('log.user_id = :viewerId', { viewerId: viewer.userId });
+    } else if (user_id !== undefined) {
       qb.andWhere('log.user_id = :userId', { userId: user_id });
     }
     if (target_type !== undefined) {
