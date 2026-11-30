@@ -72,6 +72,20 @@ export class AiController {
     });
     // 09 号工单：知识库检索工具按当前用户可见性过滤
     const scope = await this.teamService.resolveVisibilityScope(user);
-    await this.agent.streamChat(res, user.userId, dto, scope);
+    /**
+     * 工单 31 P4：SSE 心跳。
+     *
+     * planner 最长可静默 15s，首字 P50 4~8s —— 这段时间没有任何字节，代理/CDN 会按空闲断连。
+     * 每 10s 写一行注释帧（`: ping`），前端按 `data: ` 行解析，注释帧会被自然忽略。
+     */
+    const heartbeat = setInterval(() => {
+      // SSE 注释帧：两行换行结束一帧，客户端只看 `data: ` 行，会自然忽略它
+      if (!res.writableEnded) res.write(': ping\n\n');
+    }, 10_000);
+    try {
+      await this.agent.streamChat(res, user.userId, dto, scope);
+    } finally {
+      clearInterval(heartbeat);
+    }
   }
 }

@@ -104,8 +104,10 @@ export interface AiEventData {
     sources?: AiSource[]
     // data-surface（生成式 UI：界面蓝图；校验失败时后端不下发，前端回退旧分支）
     surface?: Surface
-    // finish
+    // finish（suggestions 恒为空数组，追问改走 data-suggestions）
     suggestions?: string[]
+    // data-suggestions（工单 31 P4：finish 之后单独下发的推荐追问）
+    // 注意：与 finish 的 suggestions 同名同义，消费方只需覆盖一次
     // error
     message?: string
   }
@@ -149,6 +151,8 @@ export interface AiStreamHandlers {
   /** 生成式 UI：界面蓝图（与 onRetrieve 双写期并存，消费方优先用 surface） */
   onSurface?: (data: { surface: Surface }) => void
   onFinish?: (data: { messageId: string; suggestions: string[] }) => void
+  /** 推荐追问（finish 之后到达；可能比 finish 晚数秒，收到后再刷新 UI） */
+  onSuggestions?: (data: { messageId: string; suggestions: string[] }) => void
   onError?: (data: { message: string }) => void
 }
 
@@ -291,6 +295,12 @@ export async function streamChat(
         break
       case 'finish':
         handlers.onFinish?.({ messageId: d.messageId ?? '', suggestions: d.suggestions ?? [] })
+        break
+      case 'data-suggestions':
+        handlers.onSuggestions?.({
+          messageId: d.messageId ?? '',
+          suggestions: d.suggestions ?? [],
+        })
         break
       case 'error':
         handlers.onError?.({ message: d.message ?? '' })

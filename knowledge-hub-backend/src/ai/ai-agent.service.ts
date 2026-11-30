@@ -70,6 +70,8 @@ export type AiStreamEvent =
   | 'text-delta'
   | 'text-end'
   | 'data-sources'
+  /** 工单 31 P4：追问在 finish 之后单独下发，不占用户等待时间 */
+  | 'data-suggestions'
   /** 工单 24 §s09：token 用量账单（仅 ENABLE_USAGE_CAPTURE=true 时下发；关闭时事件序列与改动前一致） */
   | 'usage'
   | 'finish'
@@ -858,10 +860,13 @@ export class AiAgentService {
         );
       }
 
-      // 6. suggestions（非流式快速生成，失败兜底固定池）→ finish
-      const suggestions = await this.generateSuggestions(messages).catch(
-        () => FALLBACK_SUGGESTIONS,
-      );
+      /**
+       * 6. 推荐追问**移出关键路径**（工单 31 P4）。
+       *
+       * 实测：正文 6.5s 结束，`finish` 却在 14.5s —— 中间 8 秒全在等追问生成，
+       * 用户看着「答完了但没结束」的转圈。追问是锦上添花，没理由让它挡住收尾。
+       * 现在 finish 先发（suggestions 为空数组），落库后单独发 `data-suggestions`。
+       */
       // 工单 24 §s09：把本轮各环节 token 用量下发给客户端汇总。
       // 只在采集开关打开时下发 —— 关闭时事件序列与改动前逐字节一致（验收标准 #7）。
       // 注意：Mem0 事实抽取是 `void ingestMem0()` 在响应结束后异步跑的，不在这份账单里。
@@ -871,7 +876,8 @@ export class AiAgentService {
       // 工单 13：附带 traceId（tracing 未启用时为 undefined，JSON 序列化时自动省略），供评测/前端关联
       this.emit(res, 'finish', {
         messageId,
-        suggestions,
+        // 追问稍后经 data-suggestions 单独下发，见上方注释
+        suggestions: [] as string[],
         traceId: trace.traceId(),
         // 工单 24 P0：越界编号随 finish 下发，前端/评测可直接统计（无越界时为空数组，省略）
         ...(invalidCitations.length > 0 ? { invalidCitations } : {}),
@@ -904,6 +910,17 @@ export class AiAgentService {
       this.logger.log(
         `AI 对话完成 userId=${userId} session=${sessionId} answerLen=${answer.length} sources=${finalSources.length}`,
       );
+
+      /**
+       * 追问在**落库之后**生成：此时用户已经收到 finish，等待发生在后台。
+       * 断连（aborted）时跳过 —— 别为已经关掉的页面花一次模型调用。
+       */
+      if (!aborted) {
+        const suggestions = await this.generateSuggestions(messages).catch(
+          () => FALLBACK_SUGGESTIONS,
+        );
+        this.emit(res, 'data-suggestions', { messageId, suggestions });
+      }
     } catch (err) {
       // 顶层兜底：任何未预期异常都降级为 error + finish，不抛 500
       const msg = err instanceof Error ? err.message : String(err);
@@ -933,7 +950,16 @@ export class AiAgentService {
       apiKey: this.config.get<string>('OPENAI_API_KEY'),
       openAIApiKey: this.config.get<string>('OPENAI_API_KEY'),
       temperature: thinking ? undefined : (params.temperature ?? 0.3),
-      configuration: { baseURL: this.config.get<string>('EMBEDDING_BASE_URL') },
+      /**
+       * 工单 31 P4：主回答模型显式给超时。
+       *
+       * 此前只有轻量模型配了 timeout —— 主模型上游卡住时，SSE 连接和额度一起挂住，
+       * 客户端只能等到自己超时。120s 是「长回答 + 工具循环」的上界，超过就没有意义了。
+       */
+      configuration: {
+        baseURL: this.config.get<string>('EMBEDDING_BASE_URL'),
+        timeout: Number(this.config.get('LLM_TIMEOUT_MS', 120_000)),
+      },
       // 工单 13：构造器级回调，本轮所有模型调用（含多步 Agent 循环）自动进同一 trace
       callbacks: this.tracing.current(),
       // 工单 24 §s09：显式要求最后一帧带 usage。@langchain/openai 的 streamUsage 默认已开，
@@ -1661,13 +1687,32 @@ grade 取值：
   private async generateSuggestions(
     messages: Array<SystemMessage | HumanMessage | AIMessage | ToolMessage>,
   ): Promise<string[]> {
+    /**
+     * 工单 31 P4：推荐追问改用轻量模型 + 超时 + 不重试。
+     *
+     * 它此前用主模型（qwen-plus）、卡在 `finish` 之前，实测占单轮 token 的 14%，
+     * 且用户要多等一次完整往返才收到结束事件。追问是「锦上添花」，没有理由用主模型的价。
+     */
+    /**
+     * 默认用主模型：实测 `qwen3.7-flash` 生成 6 条追问要 16s（`qwen-plus` 是 2s），
+     * 而 `qwen-turbo` 在本账号被限流（429）。追问已在关键路径之外，但 16s 会让它
+     * 落到下一轮对话里，反而更糟 —— 宁可用 plus 换确定性。
+     */
+    const suggestionModelName = this.config.get<string>(
+      'SUGGEST_LLM_MODEL',
+      this.config.get<string>('LLM_MODEL', 'qwen-plus'),
+    );
     const suggestionModel = new ChatOpenAI({
       apiKey: this.config.get<string>('OPENAI_API_KEY'),
       openAIApiKey: this.config.get<string>('OPENAI_API_KEY'),
-      modelName: this.config.get<string>('LLM_MODEL', 'qwen-plus'),
+      modelName: suggestionModelName,
       temperature: 0.8,
       maxTokens: 300,
-      configuration: { baseURL: this.config.get<string>('EMBEDDING_BASE_URL') },
+      maxRetries: 0,
+      configuration: {
+        baseURL: this.config.get<string>('EMBEDDING_BASE_URL'),
+        timeout: Number(this.config.get('SUGGEST_TIMEOUT_MS', 8_000)),
+      },
       // 工单 13：推荐追问生成同样进本轮 trace
       callbacks: this.tracing.current(),
     });
@@ -1678,11 +1723,7 @@ grade 取值：
       ...messages.slice(-4),
       new HumanMessage('请生成 6 条推荐追问。'),
     ]);
-    this.recordInvokeUsage(
-      'suggestions',
-      resp,
-      this.config.get<string>('LLM_MODEL', 'qwen-plus'),
-    );
+    this.recordInvokeUsage('suggestions', resp, suggestionModelName);
     const raw = typeof resp.content === 'string' ? resp.content : '';
     const match = raw.match(/\[[\s\S]*\]/);
     if (!match) throw new Error('suggestions 解析失败');

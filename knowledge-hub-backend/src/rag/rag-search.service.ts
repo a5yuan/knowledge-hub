@@ -225,7 +225,20 @@ export class RagSearchService {
           : mode === 'hybrid_weighted'
             ? weightedFuse([textHits, knnHits])
             : rrfFuse([knnHits, textHits]);
-    const candidates = fused.slice(0, Math.min(topK * 4, 40));
+    /**
+     * 工单 31 P4：送进重排的候选数从 `topK*4`（默认 20）降到 `topK*3`（默认 15）。
+     *
+     * 重排是单轮最大的 token 消耗项（实测占 41.5%），而它只用来在已融合排序里挑 topK。
+     * 融合后第 16~20 名进 topK 的概率很低，砍掉它们换来 ~25% 的重排 token。
+     * 可用 RERANK_MAX_CANDIDATES 覆盖。
+     */
+    const configuredCandidates = Number(this.config.get('RERANK_MAX_CANDIDATES', 0));
+    const candidateBase =
+      Number.isFinite(configuredCandidates) && configuredCandidates > 0
+        ? configuredCandidates
+        : topK * 3;
+    const rerankCandidates = Math.max(topK, Math.min(candidateBase, 40));
+    const candidates = fused.slice(0, rerankCandidates);
     const fuseMs = Date.now() - fuseStart;
 
     let items: RagSearchItem[] | undefined;

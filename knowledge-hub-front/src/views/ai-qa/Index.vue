@@ -124,6 +124,8 @@ const streamSources = ref<AiSource[]>([])
 const streamSurface = ref<Surface | null>(null)
 const streamError = ref('')
 const suggestions = ref<string[]>([])
+/** 最近一次 finish 的 messageId：追问晚到，用它判断是否还属于本轮 */
+const lastFinishedMessageId = ref('')
 let abortController: AbortController | null = null
 /** 当前 reasoning 段（reasoning-start 新建、delta 追加、end 收口），无 id 映射必要 */
 let activeReasoning: Extract<AiTimelineItem, { kind: 'reasoning' }> | null = null
@@ -243,7 +245,16 @@ async function onSend(text: string): Promise<void> {
           void nextTick(scrollBottom)
         },
         onFinish: (d) => {
+          // 工单 31 P4：finish 不再携带追问（后端改为 finish 之后单独下发）
+          lastFinishedMessageId.value = d.messageId
           suggestions.value = d.suggestions ?? []
+        },
+        onSuggestions: (d) => {
+          // 追问在 finish 之后才到（可能晚两秒），必须核对 messageId，
+          // 否则用户已经开始下一轮时，上一轮的追问会覆盖掉本轮的
+          if (d.suggestions.length === 0) return
+          if (d.messageId && d.messageId !== lastFinishedMessageId.value) return
+          suggestions.value = d.suggestions
         },
         onError: (d) => {
           streamError.value = d.message
