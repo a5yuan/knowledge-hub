@@ -60,11 +60,21 @@ export class ExtractionService {
     if (!baseUrl || !apiKey) {
       throw new Error('抽取配置缺失，需设置 EMBEDDING_BASE_URL / OPENAI_API_KEY（复用向量化端点）');
     }
+    /**
+     * 必须给超时，否则一次卡住的抽取会**停摆整个 kg.queue**。
+     *
+     * 实测（2026-11-30）：重建 6 篇文档，第一篇 20 个分块跑完后，第二块的调用
+     * 5 分钟零输出 —— 消费是串行的，后面的消息全部排队不动，没有任何错误日志。
+     * 与 `ai-agent` 的轻量模型同一处理：显式 timeout + 不重试（失败要让 MQ 层
+     * 看见并走重试/对账，而不是静默挂着）。
+     */
+    const timeoutMs = Number(this.config.get('KG_EXTRACT_TIMEOUT_MS', 45_000));
     const chat = new ChatOpenAI({
       openAIApiKey: apiKey,
       modelName: model,
       temperature: 0,
-      configuration: { baseURL: baseUrl },
+      maxRetries: 0,
+      configuration: { baseURL: baseUrl, timeout: timeoutMs },
     });
     this.chain = chat.withStructuredOutput(ExtractionSchema) as unknown as Runnable<BaseMessage[], Extraction>;
     return this.chain;
