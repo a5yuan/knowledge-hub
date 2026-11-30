@@ -26,20 +26,45 @@ export const useUserStore = defineStore('user', () => {
     return roles ? roles.includes('ROLE_REVIEWER') || roles.includes('ROLE_ADMIN') : user.value?.role === 'admin'
   })
 
-  /** 拉取当前用户权限码（/auth/permissions）；失败静默（保留空集，hasPermission 兜底放行） */
+  /**
+   * 权限码加载状态（工单 27 §E：由 fail-open 改为 fail-closed）。
+   *
+   * 此前实现是「拉取失败保留空集，hasPermission 兜底放行」——接口抖一下等于全量放行，
+   * 普通账号能看见系统管理菜单。这是演示里唯一能当场复现的越权。
+   * 现在：失败重试一次，仍失败则标记 failed，判定一律不通过，并由布局层给出提示。
+   */
+  const permissionStatus = ref<'idle' | 'ok' | 'failed'>('idle')
+
+  /** 拉取当前用户权限码（/auth/permissions）；失败重试一次，仍失败标记 failed（fail-closed） */
   async function loadPermissions(): Promise<void> {
-    try {
-      const overview = await fetchMyPermissions()
-      permissionCodes.value = overview.codes
-    } catch {
-      // 权限拉取失败不封锁 UI（Mock 会话/后端未启动场景），保持空集
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        const overview = await fetchMyPermissions()
+        permissionCodes.value = overview.codes
+        permissionStatus.value = 'ok'
+        return
+      } catch {
+        if (attempt === 1) {
+          permissionCodes.value = []
+          permissionStatus.value = 'failed'
+        }
+      }
     }
   }
 
-  /** 按钮级/页面级渲染判定：admin 短路放行；权限码为空兜底放行（未加载/加载失败不锁死 UI） */
+  /** 供布局层的「重试」按钮调用：重新拉一次，成功即恢复菜单 */
+  async function retryPermissions(): Promise<void> {
+    permissionStatus.value = 'idle'
+    await loadPermissions()
+  }
+
+  /**
+   * 按钮级/页面级渲染判定：admin 短路放行；
+   * 其余一律要求权限码已成功加载且包含该码（fail-closed，见 permissionStatus 注释）。
+   */
   function hasPermission(code: string): boolean {
     if (isAdmin.value) return true
-    if (permissionCodes.value.length === 0) return true
+    if (permissionStatus.value !== 'ok') return false
     return permissionCodes.value.includes(code)
   }
 
@@ -67,6 +92,7 @@ export const useUserStore = defineStore('user', () => {
       } catch {
         user.value = null
         permissionCodes.value = []
+        permissionStatus.value = 'idle'
         clearSession()
       }
     })().finally(() => {
@@ -80,6 +106,7 @@ export const useUserStore = defineStore('user', () => {
     clearSession()
     user.value = null
     permissionCodes.value = []
+    permissionStatus.value = 'idle'
   }
 
   /** 个人资料更新后同步本地用户态（顶栏显示跟随刷新） */
@@ -87,5 +114,19 @@ export const useUserStore = defineStore('user', () => {
     user.value = u
   }
 
-  return { user, permissionCodes, isLoggedIn, isAdmin, roleLabel, canReview, hasPermission, login, restoreSession, logout, setUser }
+  return {
+    user,
+    permissionCodes,
+    permissionStatus,
+    isLoggedIn,
+    isAdmin,
+    roleLabel,
+    canReview,
+    hasPermission,
+    retryPermissions,
+    login,
+    restoreSession,
+    logout,
+    setUser,
+  }
 })

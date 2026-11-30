@@ -41,8 +41,10 @@ const visibleMenuItems = computed(() =>
 
 const activePath = computed(() => route.path)
 
-// ---------- 待审角标（工单 03）：真实模式轮询待审数，30s 间隔且页签隐藏时暂停；Mock 模式保持演示值 3 ----------
-const pendingCount = ref(3)
+// ---------- 待审角标（工单 03）：真实模式轮询待审数，30s 间隔且页签隐藏时暂停 ----------
+// 初值必须是 0（工单 27 §E）：此前写死 3，真实模式下首帧先显示一个假数字，
+// 且无审核权的账号也会看到「3 篇待审」。宁可先空着，也不要显示假的。
+const pendingCount = ref(0)
 const realDocuments = computed(() => isRealResource('documents'))
 let badgeTimer: ReturnType<typeof setInterval> | undefined
 const BADGE_INTERVAL_MS = 30000
@@ -109,7 +111,11 @@ function onUserCommand(command: string | number | object) {
       </div>
 
       <div class="header-right">
-        <el-tooltip :content="realDocuments ? `待审文档 ${pendingCount} 篇` : '通知'" placement="bottom">
+        <el-tooltip
+          v-if="userStore.canReview"
+          :content="`待审文档 ${pendingCount} 篇`"
+          placement="bottom"
+        >
           <el-badge :value="pendingCount" :hidden="pendingCount === 0" class="notice-badge">
             <el-icon :size="18" class="notice-icon">
               <Bell />
@@ -142,6 +148,20 @@ function onUserCommand(command: string | number | object) {
         </el-dropdown>
       </div>
     </el-header>
+
+    <!-- 工单 27 §E：权限码加载失败 → fail-closed（菜单按无权限处理）+ 明示原因，而不是静默半空 -->
+    <el-alert
+      v-if="userStore.permissionStatus === 'failed'"
+      class="perm-alert"
+      type="warning"
+      :closable="false"
+      show-icon
+    >
+      <template #title>
+        权限信息加载失败，已按「无权限」处理，部分菜单暂时隐藏。
+        <el-button link type="primary" @click="userStore.retryPermissions()">重试</el-button>
+      </template>
+    </el-alert>
 
     <el-main class="layout-main">
       <router-view />
@@ -243,5 +263,12 @@ function onUserCommand(command: string | number | object) {
   padding: 0;
   background-color: #f5f7fa;
   overflow: auto;
+}
+
+/* 权限加载失败提示条：贴在内容区顶部，不遮挡菜单 */
+.perm-alert {
+  border-radius: 0;
+  border-left: none;
+  border-right: none;
 }
 </style>
