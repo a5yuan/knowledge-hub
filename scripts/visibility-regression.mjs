@@ -272,7 +272,7 @@ if (!flags.has('--setup')) {
   await caseKgSearch(tokens, docId)
   await caseOverview(tokens, docId)
   record('C4', '权限接口失败时菜单不得全量放行', 'SKIP',
-    '前端行为，需浏览器拦截 /auth/permissions 后观察菜单（工单 27 §E）')
+    '前端行为，用 scripts/verify-c4-fail-closed.mjs 实测（拦 /auth/permissions 看菜单）')
   await caseAi(tokens, docId)
 
   const summary = results.reduce((acc, r) => ({ ...acc, [r.status]: (acc[r.status] ?? 0) + 1 }), {})
