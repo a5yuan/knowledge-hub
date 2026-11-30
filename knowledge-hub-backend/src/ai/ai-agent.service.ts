@@ -28,7 +28,7 @@ import { retrieveGraph } from './tools/retrieve-graph';
 import { createSourceRegistry } from './tools/source-registry';
 import { stripHeadingOrdinals } from './context-text';
 import { safeDomain } from './tools/utils';
-import { EXCERPT_LEN } from './tools/constants';
+import { EXCERPT_LEN, KNOWLEDGE_CONTENT_SLICE } from './tools/constants';
 import type { ToolDeps } from './tools/types';
 import { buildToolDenial, TOOL_BUDGET_LIMITS } from './tool-denial';
 import {
@@ -1216,8 +1216,14 @@ export class AiAgentService {
     if (chunks.length === 0) return [];
     try {
       const model = this.buildUtilityModel(500, this.gradeTimeoutMs());
+      /**
+       * 工单 33 P3：评估看到的正文必须与**进上下文的长度一致**。
+       *
+       * 此前 judge 只看前 300 字，而进上下文的是 500 字（chunk 上限也是 500）——
+       * 判「不切题」时依据比模型实际能用到的信息少 40%，off_topic 误杀即资料丢失。
+       */
       const list = chunks
-        .map((c, i) => `[${i}] ${c.title}\n${c.content.slice(0, 300)}`)
+        .map((c, i) => `[${i}] ${c.title}\n${c.content.slice(0, KNOWLEDGE_CONTENT_SLICE)}`)
         .join('\n\n');
       const resp = await model.invoke([
         new SystemMessage(`你是切题评估模块。判断每条资料与问题是否同一主题，只输出 JSON：{"grades":[{"index":0,"grade":"on_topic"}]}
@@ -1406,7 +1412,7 @@ grade 取值：
         });
         // 送给模型的正文剥掉章节序号：`## 三、` 会被当成引用编号写成 `[3]`（见 context-text.ts）
         lines.push(
-          `[${n}] ${it.doc_title}\n${stripHeadingOrdinals(it.content).slice(0, 500)}`,
+          `[${n}] ${it.doc_title}\n${stripHeadingOrdinals(it.content).slice(0, KNOWLEDGE_CONTENT_SLICE)}`,
         );
       }
       return { items: outItems, text: lines.join('\n\n') };
