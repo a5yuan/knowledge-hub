@@ -543,7 +543,7 @@ pnpm install && pnpm dev             # http://localhost:5173
 **后端**
 
 - 无 Swagger/OpenAPI 文档，无请求限流，无 `@nestjs/terminus` 健康检查模块（仅 `GET /` 存活探针）。
-- 消息消费失败仅记日志并 ack，**无死信队列与重试**。
+- 消息消费失败**有限重试 3 次**（1s/2s/4s 退避）后 ack 丢弃，无死信队列；长期缺口由对账脚本 `scripts/reconcile-index.mjs` 兜底。
 - refresh Token 无服务端吊销机制，泄露窗口 = refresh 有效期（默认 7d）。
 - 文档 CRUD 未做归属校验，`author_id` / `create_by` 取自请求体而非 Token（审核接口已正确使用 `@CurrentUser()`）；`kh_chunk` 召回侧已按可见性过滤，但写入侧字段可信度依赖调用方。
 - 表结构靠 `init.sql` 维护，无迁移工具；改动需手工同步。
@@ -570,4 +570,5 @@ pnpm install && pnpm dev             # http://localhost:5173
 - `knowledge-hub-front/docs/adr/` —— 前端架构决策记录（0001~0006）
 - `docs/adr/` —— 仓库级架构决策（与前端那份分开编号）：0001 图谱关系可见性按声明来源判定、0002 索引可见性属性靠事件更新而非重建
 - `GLOSSARY.md` —— 领域术语：文档可见性 / 可见性作用域 / 关系可见性 / 索引陈旧 / 对账 / 权限码
+- `docs/engineering/subsystems/visibility.md` —— 可见性：事实存在哪、三条写入路径、判据同源、对账口径、已知未覆盖面
 - `knowledge-hub-front/.scratch/knowledge-hub-mvp/spec.md` —— MVP 需求与 REST 契约（唯一事实来源）

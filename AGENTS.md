@@ -47,10 +47,10 @@ pnpm install && pnpm dev                     # http://localhost:5173（用 local
 | 改 Agent 循环 / 工具 / 预算 / SSE | `docs/engineering/subsystems/ai.md` |
 | 改鉴权 / 角色 / 权限码 | `docs/engineering/subsystems/auth.md` |
 | 改文档 CRUD / 审核流转 | `docs/engineering/subsystems/document.md` |
+| 改可见性 / 权限过滤（检索、图谱、索引字段） | `docs/engineering/subsystems/visibility.md` **必读** |
 | **写任何时间边界、时区相关逻辑** | `docs/engineering/pitfalls.md` §三 **必读** |
 | 本机怪象（代理 / 中文乱码 / 启动慢 / 容器 / lint） | `docs/engineering/pitfalls.md` §一~§二 |
-| 找设计背景（"当初为什么这么设计"）、术语定义 | `docs/adr/`（跨端）、`GLOSSARY.md`、`knowledge-hub-backend/.trae/documents/`（12 份，已入库） |
-| 找前端架构决策 | `knowledge-hub-front/docs/adr/`（0001~0006，已入库） |
+| 找设计背景 / 架构决策 / 术语 | `docs/adr/`（跨端）、`knowledge-hub-front/docs/adr/`（0001~0006）、`GLOSSARY.md`、`knowledge-hub-backend/.trae/documents/`（12 份，已入库） |
 | 找历史工单 / 联调契约 | `backend-integration/issues/`、`backend-integration/spec.md`（**本地私有，不在仓库**） |
 
 ## 3 静默致命红线
