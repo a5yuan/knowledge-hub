@@ -80,11 +80,33 @@ export class ExtractionService {
     return this.chain;
   }
 
-  /** 抽取单个文本块的实体与关系，含脏数据过滤与去重 */
+  /**
+   * 抽取单个文本块的实体与关系，含脏数据过滤与去重。
+   *
+   * **硬超时**：`configuration.timeout` 实测拦不住卡死的请求（设 90s 仍然 12 分钟无返回），
+   * 而 kg.queue 是串行消费 —— 一条卡住就等于后面所有文档的图谱永久排队。
+   * 这里用 `Promise.race` 在外面兜一层，不依赖 SDK 的超时语义。
+   * 被放弃的请求仍在后台跑完（无法真正中断），但队列不会再被它堵住。
+   */
   async extract(text: string): Promise<Extraction> {
     const chain = this.getChain();
-    const raw = await chain.invoke([new SystemMessage(SYSTEM_PROMPT), new HumanMessage(text)]);
-    return this.postProcess(raw);
+    const timeoutMs = Number(this.config.get('KG_EXTRACT_TIMEOUT_MS', 45_000));
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error(`抽取硬超时 ${timeoutMs}ms（文本 ${text.length} 字）`)),
+        timeoutMs,
+      );
+    });
+    try {
+      const raw = await Promise.race([
+        chain.invoke([new SystemMessage(SYSTEM_PROMPT), new HumanMessage(text)]),
+        timeout,
+      ]);
+      return this.postProcess(raw);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
   }
 
   /** 代码侧兜底：实体名质量过滤 → 按 name+type 去重 → 关系两端必须存在于**保留后**的实体列表、去重、去掉自环 */

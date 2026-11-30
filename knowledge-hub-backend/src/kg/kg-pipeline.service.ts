@@ -62,10 +62,35 @@ export class KgPipelineService implements OnModuleInit {
     }
     this.logger.log(`KG 分块完成 docId=${docId} 块数=${chunks.length} maxChars=${maxChars}`);
 
-    // 3. 逐块抽取实体与关系（串行，prefetch=1 天然限流）
+    /**
+     * 3. 逐块抽取实体与关系（串行，prefetch=1 天然限流）
+     *
+     * 工单 30/31：单块失败**不拖垮整篇**。此前一个分块硬超时会让整篇文档重建失败，
+     * 结果是该文档在图谱里既没有新数据、也看不到失败（消息被 ack）。现在降级为空抽取，
+     * 文档照常进图，日志里逐块标明耗时与失败位置。
+     */
     const extractions: Extraction[] = [];
+    let failedChunks = 0;
     for (const chunk of chunks) {
-      extractions.push(await this.extraction.extract(chunk.content));
+      const startedAt = Date.now();
+      try {
+        const ex = await this.extraction.extract(chunk.content);
+        this.logger.log(
+          `KG 抽取 chunk docId=${docId} index=${chunk.index} 耗时=${Date.now() - startedAt}ms 实体=${ex.entities.length} 关系=${ex.relations.length}`,
+        );
+        extractions.push(ex);
+      } catch (err) {
+        failedChunks += 1;
+        this.logger.warn(
+          `KG 抽取失败 docId=${docId} index=${chunk.index} 耗时=${Date.now() - startedAt}ms 字数=${chunk.content.length} 降级为空: ${(err as Error).message}`,
+        );
+        extractions.push({ entities: [], relations: [] });
+      }
+    }
+    if (failedChunks > 0) {
+      this.logger.warn(
+        `KG 抽取部分失败 docId=${docId} 失败块=${failedChunks}/${chunks.length} —— 该文档图谱不完整，重建可重试`,
+      );
     }
     const entityCount = extractions.reduce((s, e) => s + e.entities.length, 0);
     const relationCount = extractions.reduce((s, e) => s + e.relations.length, 0);
