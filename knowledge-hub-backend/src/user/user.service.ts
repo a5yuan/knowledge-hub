@@ -55,7 +55,7 @@ export interface UserAdminView {
  *
  * ⚠️ 类名刻意**不叫 `UserService`**：`src/auth/user.service.ts` 已有同名类（自助鉴权域）。
  * 两个不同模块的类同名，一旦误 auto-import 到错误的路径，编译期无感、运行期 DI 报错或行为错乱
- * —— 与 `rag/ai.controller.ts` vs `ai/ai.controller.ts` 不同（controller 不被别处注入，同名无害）。
+ * —— 同名 controller 只要不被别处注入就无害（`rag/ai.controller.ts` 已随工单 30 删除，此坑不复存在）。
  * 详见 AGENTS.md「命名陷阱」。
  */
 @Injectable()

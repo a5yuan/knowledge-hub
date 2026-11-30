@@ -11,7 +11,7 @@ import { OperationService } from '../operation/operation.service';
 /**
  * AI 会话接口（二期工单 08，登录即可访问——接口权限不做，延续现状）：
  * 会话 CRUD + POST /ai/sessions/messages（手写 SSE，UIMessage 形状事件）。
- * 旧 POST /ai/chat（单轮 RAG）保留在 rag/ai.controller.ts，不受影响。
+ * 旧的 POST /ai/chat（单轮 RAG，第二套 SSE）已于工单 30 删除。
  */
 @Controller('ai')
 export class AiController {
