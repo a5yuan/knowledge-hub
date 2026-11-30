@@ -49,6 +49,21 @@ ai/tools/ ──→ 只依赖 tools/types.ts 与 tools/constants.ts
 | `mem0.service.ts` / `memory-cache.service.ts` | 长期 / 短期记忆 |
 | `ai-session.service.ts` | 会话与消息持久化（`AiSourceV2` 定义在此） |
 
+## 事件时序（前端必须按这个顺序理解）
+
+```
+start → data-session → data-status(plan) → data-plan → data-status(memory)
+      → data-status(grade) → data-grade → data-retrieve → data-graph
+      → start-step → text-start → text-delta* → text-end → data-sources
+      → [usage] → finish → data-suggestions
+```
+
+- **`finish` 之后还有 `data-suggestions`**（工单 32）：追问在落库后单独生成，不占用户等待时间。
+  `finish.suggestions` 恒为空数组，消费方必须监听 `data-suggestions` 并按 `messageId` 核对，
+  否则晚到的上一轮追问会覆盖本轮。
+- **SSE 有 `: ping` 注释帧**（每 10s）：不是事件，按 `data: ` 行解析的客户端会自然忽略。
+- `usage` 只在 `ENABLE_USAGE_CAPTURE=true` 时出现；关闭时事件序列与改造前一致。
+
 ## 已知陷阱
 
 ### `tools/` 与 service 的边界会被无意打破
