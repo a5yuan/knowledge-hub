@@ -12,6 +12,7 @@ import type { Logger } from '@nestjs/common';
 import type { RagSearchService } from '../../rag/rag-search.service';
 import type { KgService } from '../../kg/kg.service';
 import type { AiSourceV2 } from '../ai-session.service';
+import type { VisibilityScope } from '../../es/visibility-scope';
 
 /** 引用来源草稿（与持久化类型同源，去掉 index —— 编号在登记时确定） */
 export type SourceDraft = Omit<AiSourceV2, 'index'>;
@@ -108,6 +109,8 @@ export interface SourceRegistry {
 export interface ToolDeps {
   rag: Pick<RagSearchService, 'search'>;
   kg: Pick<KgService, 'searchGraph'>;
+  /** 工单 29：图谱检索必须带作用域，否则工具链是可见性的漏点 */
+  scope?: VisibilityScope;
   /** 切题评估（service 的 gradeChunks）：返回 null 表示评估降级、按全量可用处理 */
   grader: (
     question: string,

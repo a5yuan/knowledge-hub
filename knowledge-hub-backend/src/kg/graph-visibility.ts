@@ -14,6 +14,8 @@ export interface GraphVisibilityParams {
   visUserId: string;
   visTeamIds: string[];
   visCanReview: boolean;
+  /** 允许直接并进 `Record<string, unknown>` 的 Cypher 参数对象 */
+  [key: string]: unknown;
 }
 
 /**

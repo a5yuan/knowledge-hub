@@ -335,6 +335,7 @@ export class AiAgentService {
               kbHit.items.map((it) => it.documentId),
               plan.suggestedTerms,
               plan.rewrittenQuery,
+              scope,
             )
           : { entities: [] as KgEntityHit[], edges: [] as KgEdgeRow[] };
       // ── 图谱预检结果映射（与 tools/retrieve-graph.ts 的映射保持一致）──
@@ -434,7 +435,7 @@ export class AiAgentService {
       );
       const rewriteTool = this.makeRewriteTool(res, sources);
       const webTool = this.makeWebTool(res, sources);
-      const graphTool = this.makeGraphTool(res, sources);
+      const graphTool = this.makeGraphTool(res, sources, scope);
       const allTools = [retrieveTool, rewriteTool, webTool, graphTool];
       const intentToolNames = new Set<string>(this.toolsForIntent(plan.intent));
       const budget = { total: 0, rewrite: 0, web: 0, graph: 0 };
@@ -1073,6 +1074,7 @@ export class AiAgentService {
     docIds: string[],
     terms: string[],
     fallbackQuery: string,
+    scope?: VisibilityScope,
   ): Promise<{ entities: KgEntityHit[]; edges: KgEdgeRow[] }> {
     /**
      * 主路径：按「已命中文档」取子图。
@@ -1081,7 +1083,7 @@ export class AiAgentService {
      * 不靠猜查询词，因而没有短词噪音（实测按名字搜「生产」命中一堆跨概念实体）。
      */
     if (docIds.length > 0) {
-      const sub = await this.kg.getSubgraphByDocIds(docIds, 20).catch(() => null);
+      const sub = await this.kg.getSubgraphByDocIds(docIds, 20, scope).catch(() => null);
       if (sub && sub.entities.length >= 2 && sub.edges.length >= 1) {
         this.logger.log(
           `图谱预检(按文档) docs=${docIds.length} → 实体=${sub.entities.length} 关系=${sub.edges.length}`,
@@ -1114,7 +1116,7 @@ export class AiAgentService {
 
     const results = await Promise.all(
       queries.map((q) =>
-        this.kg.searchGraph(q, undefined, 8).catch(() => ({
+        this.kg.searchGraph(q, undefined, 8, scope).catch(() => ({
           entities: [] as KgEntityHit[],
           edges: [] as KgEdgeRow[],
           docEdges: [],
@@ -1561,10 +1563,11 @@ grade 取值：
    * 每次请求新建：`sources` 是本次请求的引用池，`res` 绑定本次 SSE 流。
    * 工具层因此没有请求级状态，可独立单测。
    */
-  private toolDeps(res: Response, sources: AiSourceDraft[]): ToolDeps {
+  private toolDeps(res: Response, sources: AiSourceDraft[], scope?: VisibilityScope): ToolDeps {
     return {
       rag: this.ragSearch,
       kg: this.kg,
+      scope,
       grader: (question, chunks) => this.gradeChunks(question, chunks),
       sources: createSourceRegistry(sources),
       events: {
@@ -1644,8 +1647,8 @@ grade 取值：
    * （参与全局 [n] 编号），并返回 entities/relations 供循环 emit data-graph；
    * 不过 Grader（子串精确命中噪音低，topK 截断直进）；Neo4j 不可用/查询失败降级为提示文本，流不中断。
    */
-  private makeGraphTool(res: Response, sources: AiSourceDraft[]) {
-    const deps = this.toolDeps(res, sources);
+  private makeGraphTool(res: Response, sources: AiSourceDraft[], scope?: VisibilityScope) {
+    const deps = this.toolDeps(res, sources, scope);
     return tool((input: { query: string }) => retrieveGraph(input, deps), {
       name: 'retrieve_graph',
       description:

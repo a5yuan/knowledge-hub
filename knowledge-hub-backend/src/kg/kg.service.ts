@@ -2,6 +2,13 @@ import { Injectable, Logger } from '@nestjs/common';
 import type { Chunk } from '../pipeline/chunker';
 import type { Extraction } from './extraction.service';
 import { Neo4jService } from './neo4j.service';
+import {
+  docVisibleClause,
+  entityVisibleClause,
+  relationVisibleClause,
+  visibilityParams,
+} from './graph-visibility';
+import type { VisibilityScope } from '../es/visibility-scope';
 
 /** 写图入参：分块结果与逐块抽取结果（下标一一对应） */
 export interface GraphInput {
@@ -279,22 +286,42 @@ export class KgService {
     q: string,
     type: string | undefined,
     limit: number,
+    scope?: VisibilityScope,
   ): Promise<{ entities: KgEntityHit[]; edges: KgEdgeRow[]; docEdges: KgDocEdgeRow[] }> {
     // type=document：图侧实体/关系为空，检索结果仅 ES 文档
     if (type === 'document') return { entities: [], edges: [], docEdges: [] };
 
     const lim = BigInt(limit);
-    const params: Record<string, unknown> = { q, type: type ?? '', limit: lim };
+    const params: Record<string, unknown> = {
+      q,
+      type: type ?? '',
+      limit: lim,
+      ...visibilityParams(scope),
+    };
+    /** 工单 29：三个查询各自接可见性；超管时返回 null，条件不拼 */
+    const entityVis = entityVisibleClause('e', scope);
+    const relationVis = relationVisibleClause('r', scope);
+    const entityDocVis = docVisibleClause('vdE', scope);
+    const docEdgeVis = docVisibleClause('d', scope);
     const entityCond = this.typeCondition('e', type);
     const entityWhere = `(${entityCond || 'true'})`;
     const aCond = this.typeCondition('a', type);
     const bCond = this.typeCondition('b', type);
 
     const entities = await this.neo4j.runRead(
+      /**
+       * 工单 29：实体可见 = 至少一篇可见文档提及；描述取可见文档里最新的一条，
+       * 不再直接读实体节点上的全局字段（那是后写覆盖，跨团队会串）。
+       */
       `MATCH (e:Entity)
        WHERE (toLower(e.name) CONTAINS toLower($q) OR toLower(coalesce(e.description, '')) CONTAINS toLower($q))
          AND ${entityWhere}
-       RETURN e.name AS name, e.type AS type, e.description AS description
+         ${entityVis ? `AND ${entityVis}` : ''}
+       OPTIONAL MATCH (vdE:Document)-[:HAS_CHUNK]->(:Chunk)-[mrE:MENTIONS]->(e)
+         ${entityDocVis ? `WHERE ${entityDocVis}` : ''}
+       WITH e, last([x IN collect(mrE.description) WHERE x IS NOT NULL]) AS descFromVisible
+       RETURN e.name AS name, e.type AS type,
+              coalesce(descFromVisible, e.description) AS description
        ORDER BY e.name LIMIT $limit`,
       params,
     );
@@ -304,6 +331,7 @@ export class KgService {
           OR (toLower(a.name) CONTAINS toLower($q))
           OR (toLower(b.name) CONTAINS toLower($q)))
          AND (${aCond || 'true'}) AND (${bCond || 'true'})
+         ${relationVis ? `AND ${relationVis}` : ''}
        RETURN a.name AS sourceName, a.type AS sourceType, r.relation AS relation,
               b.name AS targetName, b.type AS targetType
        ORDER BY relation, sourceName LIMIT $limit`,
@@ -313,6 +341,7 @@ export class KgService {
       `MATCH (d:Document)-[:HAS_CHUNK]->(:Chunk)-[:MENTIONS]->(e:Entity)
        WHERE (toLower(e.name) CONTAINS toLower($q) OR toLower(coalesce(e.description, '')) CONTAINS toLower($q))
          AND ${entityWhere}
+         ${docEdgeVis ? `AND ${docEdgeVis}` : ''}
        RETURN DISTINCT d.docId AS docId, d.title AS title, e.name AS entityName, e.type AS entityType
        ORDER BY docId, entityName LIMIT $limit`,
       params,
@@ -337,9 +366,13 @@ export class KgService {
   async getSubgraphByDocIds(
     docIds: string[],
     limit: number,
+    scope?: VisibilityScope,
   ): Promise<{ entities: KgEntityHit[]; edges: KgEdgeRow[] }> {
     if (docIds.length === 0) return { entities: [], edges: [] };
     const lim = BigInt(limit);
+    /** 工单 29：种子来自已过可见性的文档，但向外一跳的边必须按 provenance 再过滤 */
+    const relationVis = relationVisibleClause('r', scope);
+    const params: Record<string, unknown> = { docIds, limit: lim, ...visibilityParams(scope) };
 
     // ① 种子实体：这些文档提及的实体
     const seeds = (await this.neo4j.runRead(
@@ -347,7 +380,7 @@ export class KgService {
        WHERE toString(d.docId) IN $docIds
        RETURN DISTINCT e.name AS name, e.type AS type, e.description AS description
        ORDER BY name LIMIT $limit`,
-      { docIds, limit: lim },
+      params,
     )) as unknown as KgEntityHit[];
 
     const names = seeds.map((e) => e.name);
@@ -362,11 +395,12 @@ export class KgService {
      */
     const edges = (await this.neo4j.runRead(
       `MATCH (a:Entity)-[r:RELATED_TO]->(b:Entity)
-       WHERE a.name IN $names OR b.name IN $names
+       WHERE (a.name IN $names OR b.name IN $names)
+         ${relationVis ? `AND ${relationVis}` : ''}
        RETURN a.name AS sourceName, a.type AS sourceType, r.relation AS relation,
               b.name AS targetName, b.type AS targetType
        ORDER BY relation, sourceName LIMIT $limit`,
-      { names, limit: lim },
+      { ...params, names },
     )) as unknown as KgEdgeRow[];
 
     // ③ 边端点也是图上的节点：补进 entities，否则前端画不出这些边
@@ -396,34 +430,54 @@ export class KgService {
    * ⓪ 全景图谱总览（二期工单 07）：全量节点/边 + 统计 + 类型分布 + 热点 TOP5
    * 不含 Chunk/HAS_CHUNK 层；mentions 边为 Document↔Entity 按 (docId, entity) 去重的直连边
    */
-  async getOverview(limit: number): Promise<KgOverview> {
+  async getOverview(limit: number, scope?: VisibilityScope): Promise<KgOverview> {
+    /** 工单 29：全景图同样按可见性过滤；超管时各条件为 null，查询与改动前一致 */
+    const docVis = docVisibleClause('d', scope);
+    const docVisO = docVisibleClause('vdO', scope);
+    const entityVis = entityVisibleClause('e', scope);
+    const relationVis = relationVisibleClause('r', scope);
+    const params = visibilityParams(scope);
+
     const docRows = await this.neo4j.runRead(
       `MATCH (d:Document)
+       ${docVis ? `WHERE ${docVis}` : ''}
        RETURN d.docId AS docId, d.title AS title
        ORDER BY d.docId`,
+      params,
     );
     // mentionCount = 覆盖文档数（DISTINCT Document，经 Chunk 中转）；relatedCount = 相邻实体数
     const entityRows = await this.neo4j.runRead(
       `MATCH (e:Entity)
-       OPTIONAL MATCH (d:Document)-[:HAS_CHUNK]->(:Chunk)-[:MENTIONS]->(e)
-       WITH e, count(DISTINCT d) AS mentionCount
+       ${entityVis ? `WHERE ${entityVis}` : ''}
+       OPTIONAL MATCH (vdO:Document)-[:HAS_CHUNK]->(:Chunk)-[mrO:MENTIONS]->(e)
+         ${docVisO ? `WHERE ${docVisO}` : ''}
+       WITH e, count(DISTINCT vdO) AS mentionCount,
+            last([x IN collect(mrO.description) WHERE x IS NOT NULL]) AS descFromVisible
        OPTIONAL MATCH (e)-[:RELATED_TO]-(o:Entity)
-       RETURN e.name AS name, e.type AS type, e.description AS description,
+       RETURN e.name AS name, e.type AS type,
+              coalesce(descFromVisible, e.description) AS description,
               mentionCount, count(DISTINCT o) AS relatedCount`,
+      params,
     );
     const relatedRows = await this.neo4j.runRead(
       `MATCH (a:Entity)-[r:RELATED_TO]->(b:Entity)
+       ${relationVis ? `WHERE ${relationVis}` : ''}
        RETURN a.name AS sourceName, a.type AS sourceType, r.relation AS relation,
               b.name AS targetName, b.type AS targetType`,
+      params,
     );
     const mentionRows = await this.neo4j.runRead(
       `MATCH (d:Document)-[:HAS_CHUNK]->(:Chunk)-[:MENTIONS]->(e:Entity)
+       ${docVis ? `WHERE ${docVis}` : ''}
        RETURN DISTINCT d.docId AS docId, e.name AS entityName, e.type AS entityType`,
+      params,
     );
     const distRows = await this.neo4j.runRead(
       `MATCH (e:Entity)
+       ${entityVis ? `WHERE ${entityVis}` : ''}
        RETURN e.type AS type, count(*) AS count
        ORDER BY count DESC, type`,
+      params,
     );
 
     const docNodes: KgOverviewNode[] = docRows.map((r) => ({
@@ -504,10 +558,20 @@ export class KgService {
     type: string | undefined,
     page: number,
     pageSize: number,
+    scope?: VisibilityScope,
   ): Promise<{ total: number; items: KgNodeHit[] }> {
     const skip = (page - 1) * pageSize;
-    const params: Record<string, unknown> = { q, type: type ?? '', skip: BigInt(skip), limit: BigInt(pageSize) };
+    const params: Record<string, unknown> = {
+      q,
+      type: type ?? '',
+      skip: BigInt(skip),
+      limit: BigInt(pageSize),
+      ...visibilityParams(scope),
+    };
     const hasQ = q.length > 0;
+    /** 工单 29：三个 label 各自接可见性（chunk 走所属文档） */
+    const docVis = docVisibleClause('d', scope);
+    const entityVis = entityVisibleClause('e', scope);
 
     // 各 label 的 MATCH 变量与 WHERE（仅 entity 支持 type 过滤；条件用括号包裹，防 AND/OR 优先级问题）
     let match: string;
@@ -519,13 +583,25 @@ export class KgService {
         conds.push("(toLower(e.name) CONTAINS toLower($q) OR toLower(coalesce(e.description, '')) CONTAINS toLower($q))");
       }
       if (type) conds.push('e.type = $type');
+      if (entityVis) conds.push(entityVis);
       where = conds.length ? `WHERE ${conds.join(' AND ')}` : '';
     } else if (label === 'document') {
       match = 'MATCH (d:Document)';
-      where = hasQ ? 'WHERE toLower(d.title) CONTAINS toLower($q)' : '';
+      const conds: string[] = [];
+      if (hasQ) conds.push('toLower(d.title) CONTAINS toLower($q)');
+      if (docVis) conds.push(docVis);
+      where = conds.length ? `WHERE ${conds.join(' AND ')}` : '';
     } else {
-      match = 'MATCH (c:Chunk)';
-      where = hasQ ? 'WHERE toLower(c.content) CONTAINS toLower($q)' : '';
+      // chunk 没有归属字段，可见性只能经所属文档判断：加一跳 HAS_CHUNK
+      const conds: string[] = [];
+      if (hasQ) conds.push('toLower(c.content) CONTAINS toLower($q)');
+      if (docVis) {
+        match = 'MATCH (d:Document)-[:HAS_CHUNK]->(c:Chunk)';
+        conds.push(docVis);
+      } else {
+        match = 'MATCH (c:Chunk)';
+      }
+      where = conds.length ? `WHERE ${conds.join(' AND ')}` : '';
     }
 
     // total 与 items 共用 MATCH/WHERE
@@ -555,31 +631,47 @@ export class KgService {
     entity: string | undefined,
     page: number,
     pageSize: number,
+    scope?: VisibilityScope,
   ): Promise<{ total: number; items: KgEdgeHit[] }> {
     const skip = (page - 1) * pageSize;
-    const params: Record<string, unknown> = { entity: entity ?? '', skip: BigInt(skip), limit: BigInt(pageSize) };
+    const params: Record<string, unknown> = {
+      entity: entity ?? '',
+      skip: BigInt(skip),
+      limit: BigInt(pageSize),
+      ...visibilityParams(scope),
+    };
+    /** 工单 29：关系按边 provenance 过滤；chunk 侧的关系经所属文档过滤 */
+    const relationVis = relationVisibleClause('r', scope);
+    const docVis = docVisibleClause('d', scope);
+    const and = (...conds: Array<string | false | null | undefined>) => {
+      const kept = conds.filter((c): c is string => Boolean(c));
+      return kept.length ? `WHERE ${kept.map((c) => `(${c})`).join(' AND ')}` : '';
+    };
 
     const cyphers: Record<typeof rel, { match: string; where: string; ret: string }> = {
       related_to: {
         match: 'MATCH (a:Entity)-[r:RELATED_TO]->(b:Entity)',
-        where: entity ? 'WHERE a.name = $entity OR b.name = $entity' : '',
+        where: and(entity ? 'a.name = $entity OR b.name = $entity' : null, relationVis),
         ret: `RETURN a.name AS sourceName, a.type AS sourceType, r.relation AS relation,
                      b.name AS targetName, b.type AS targetType
               ORDER BY relation, sourceName SKIP $skip LIMIT $limit`,
       },
       mentions: {
-        match: 'MATCH (c:Chunk)-[:MENTIONS]->(e:Entity)',
-        where: entity ? 'WHERE e.name = $entity' : '',
+        // chunk 自身没有归属，可见性由所属文档决定 → 加一跳
+        match: docVis
+          ? 'MATCH (d:Document)-[:HAS_CHUNK]->(c:Chunk)-[:MENTIONS]->(e:Entity)'
+          : 'MATCH (c:Chunk)-[:MENTIONS]->(e:Entity)',
+        where: and(entity ? 'e.name = $entity' : null, docVis),
         ret: `RETURN c.docId AS chunkDocId, c.chunkIndex AS chunkIndex,
                      e.name AS entityName, e.type AS entityType
               ORDER BY chunkDocId, chunkIndex SKIP $skip LIMIT $limit`,
       },
       has_chunk: {
         match: 'MATCH (d:Document)-[:HAS_CHUNK]->(c:Chunk)',
-        where: '',
+        where: and(docVis),
         ret: `RETURN d.docId AS docId, d.title AS title, c.chunkIndex AS chunkIndex,
                      left(c.content, 200) AS contentPreview
-              ORDER BY d.docId, c.chunkIndex SKIP $skip LIMIT $limit`,
+               ORDER BY d.docId, c.chunkIndex SKIP $skip LIMIT $limit`,
       },
     };
     const { match, where, ret } = cyphers[rel];

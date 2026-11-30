@@ -15,10 +15,12 @@ export async function retrieveGraph(
   deps: ToolDeps,
 ): Promise<ToolResult> {
   try {
+    // 工单 29：带作用域查询，否则工具能绕开图谱接口的可见性过滤
     const { entities, edges } = await deps.kg.searchGraph(
       input.query,
       undefined,
       GRAPH_ENTITY_LIMIT,
+      deps.scope,
     );
     const ents = entities.slice(0, GRAPH_ENTITY_LIMIT).map((e) => ({
       name: e.name,
