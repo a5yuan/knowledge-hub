@@ -186,6 +186,24 @@ export class KgService {
       },
     );
 
+    /**
+     * ①.5 清掉本文档残留的孤儿 Chunk（工单 34）。
+     *
+     * 成因：`removeDocGraph` 里 `DETACH DELETE d, c` 若在那次执行时 Chunk 已与 Document
+     * 断链，Chunk 就留了下来 —— 它的 docId 仍指向本文档，但没有任何 HAS_CHUNK 父文档。
+     * 这些 Chunk 的 MENTIONS 边会永久算进图谱（实测曾有 20 个孤儿带 388 条边）。
+     *
+     * 放在写入之后：上面的 UNWIND 只 MERGE 本次传入的 `chunkIndex`，
+     * 分块数变少时（重新切分）旧的高位 Chunk 会变成孤儿，这一步一并清掉。
+     * 只删 Chunk 不删 Entity —— 实体可能被其他文档共享，清孤儿实体是 removeDocGraph 的职责。
+     */
+    await this.neo4j.run(
+      `MATCH (c:Chunk {docId: $docId})
+       WHERE NOT EXISTS { (:Document)-[:HAS_CHUNK]->(c) }
+       DETACH DELETE c`,
+      { docId },
+    );
+
     // ② 实体节点（去重合并）+ Chunk-[:MENTIONS]->Entity
     const mentions = extractions.flatMap((ext, i) =>
       ext.entities.map((e) => ({
@@ -465,7 +483,25 @@ export class KgService {
        ORDER BY d.docId`,
       params,
     );
-    // mentionCount = 覆盖文档数（DISTINCT Document，经 Chunk 中转）；relatedCount = 相邻实体数
+    /**
+     * mentionCount = 覆盖文档数（DISTINCT Document，经 Chunk 中转）
+     * relatedCount  = **关系边数**，且按 `name` 聚合（工单 34）
+     *
+     * 两处偏差都修在这个字段上：
+     *
+     * ① 原来用 `count(DISTINCT o)`（去重邻居数），而 `/kg/edges?rel=related_to` 的 `total`
+     *    数的是边行数。同一对实体双向都有 RELATED_TO 时对不上
+     *    （实测「人工智能」去重邻居 19、边 21）。
+     *
+     * ② 只把 DISTINCT 换成 `count(r)` 还不够：节点是**逐节点**算的，而 `/kg/edges`
+     *    按 `a.name = $entity OR b.name = $entity` 查 —— 同一个名字可能挂着多个节点
+     *    （实测 15 组同名不同 type，如「大数据」既有 tech 又有 term）。这时逐节点的
+     *    边数小于按名字聚合的边数（实测「智能仪器仪表」4 vs 8）。
+     *    所以先按 `name` 汇总再取边数，与 edges 接口同口径。
+     *
+     * 前端用 relatedCount 显示徽标、展开后调 edges 列表，两者必须相等，
+     * 否则用户看到「关联 19 个」但列表里有 21 行。
+     */
     const entityRows = await this.neo4j.runRead(
       `MATCH (e:Entity)
        ${entityVis ? `WHERE ${entityVis}` : ''}
@@ -473,11 +509,15 @@ export class KgService {
          ${docVisO ? `WHERE ${docVisO}` : ''}
        WITH e, count(DISTINCT vdO) AS mentionCount,
             last([x IN collect(mrO.description) WHERE x IS NOT NULL]) AS descFromVisible
-       OPTIONAL MATCH (e)-[r:RELATED_TO]-(o:Entity)
-         ${relationVis ? `WHERE ${relationVis}` : ''}
-       RETURN e.name AS name, e.type AS type,
-              coalesce(descFromVisible, e.description) AS description,
-              mentionCount, count(DISTINCT o) AS relatedCount`,
+       // 按 name 聚合同名节点的边：先收集 name，再统一数一次
+       WITH e, e.name AS name, e.type AS type, e.description AS nodeDesc,
+            mentionCount, descFromVisible
+       OPTIONAL MATCH (an:Entity)-[r:RELATED_TO]-(bn:Entity)
+         WHERE an.name = name
+         ${relationVis ? `AND ${relationVis}` : ''}
+       RETURN name, type,
+              coalesce(descFromVisible, nodeDesc) AS description,
+              mentionCount, count(DISTINCT r) AS relatedCount`,
       params,
     );
     const relatedRows = await this.neo4j.runRead(
@@ -645,11 +685,15 @@ export class KgService {
            ${entityDocVis ? `WHERE ${entityDocVis}` : ''}
            WITH e, count(DISTINCT chk) AS mentionCount,
                 last([x IN collect(mr.description) WHERE x IS NOT NULL]) AS descFromVisible
-           OPTIONAL MATCH (e)-[r:RELATED_TO]-(o:Entity)
-           ${relationVis ? `WHERE ${relationVis}` : ''}
-           RETURN e.name AS name, e.type AS type,
-                  coalesce(descFromVisible, e.description) AS description,
-                  mentionCount, count(DISTINCT o) AS relatedCount
+           // 工单 34：relatedCount 按 name 聚合，与 /kg/edges 同口径（同名不同 type 的节点会合并计数）
+           WITH e.name AS name, e.type AS type, e.description AS nodeDesc,
+                mentionCount, descFromVisible
+           OPTIONAL MATCH (an:Entity)-[r:RELATED_TO]-(bn:Entity)
+           WHERE an.name = name
+           ${relationVis ? `AND ${relationVis}` : ''}
+           RETURN name, type,
+                  coalesce(descFromVisible, nodeDesc) AS description,
+                  mentionCount, count(DISTINCT r) AS relatedCount
            ORDER BY mentionCount DESC, name SKIP $skip LIMIT $limit`
         : label === 'document'
           ? `RETURN d.docId AS docId, d.title AS title
