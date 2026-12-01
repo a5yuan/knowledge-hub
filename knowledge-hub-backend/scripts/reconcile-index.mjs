@@ -22,6 +22,14 @@
  * | stale_fields (layer=chunk) | 分块冗余的 team_id/is_public/status/doc_title 与 PG 不一致 | 字段级更新 |
  * | stale_fields (layer=doc) | kh_document 的 title/team_id/is_public/status/author_id 与 PG 不一致 | 部分更新（不碰正文） |
  * | stale_fields (layer=graph) | Neo4j Document 节点同名字段与 PG 不一致 | SET 字段 |
+ * | orphan_chunks | Neo4j 里有 Chunk 没有 HAS_CHUNK 父文档 | 删该 Chunk 及其 MENTIONS 边 |
+ *
+ * `orphan_chunks` 的由来（工单 34）：45 个 Chunk 里曾有 20 个没有父文档，
+ * 它们的 MENTIONS 边仍然算进图谱（388 条），是膨胀与潜在串味的来源。
+ * 成因是 `removeDocGraph` 先 `DETACH DELETE d, c` —— 若那次删除时 Chunk 已经和
+ * Document 断链（或文档被物理删除前已不在图里），Chunk 就留了下来。
+ * 注意它**不属于** `residual`：`residual` 按 PG 里的文档判定，而孤儿 Chunk 的 docId
+ * 在 PG 里可能根本不存在，遍历文档时永远碰不到它。
  *
  * ## 用法（knowledge-hub-backend 目录下）
  *
@@ -178,6 +186,35 @@ async function main() {
       findings.push({ type: 'residual', docId: doc.id, title: doc.title, status: doc.status, deleted: doc.deleted });
     }
   }
+  /**
+   * 孤儿 Chunk（工单 34）：有 Chunk 没有 HAS_CHUNK 父文档。
+   *
+   * 不能并进上面的文档循环 —— 那些 Chunk 的 docId 在 PG 里可能根本不存在
+   * （实测那 20 个孤儿全部指向一个已消失的 docId），遍历文档永远碰不到它们。
+   * 所以这里独立扫一次全图。
+   */
+  const orphanRows = (
+    await session.run(
+      `MATCH (c:Chunk)
+       WHERE NOT EXISTS { (:Document)-[:HAS_CHUNK]->(c) }
+       OPTIONAL MATCH (c)-[m:MENTIONS]->()
+       RETURN toString(c.docId) AS docId, count(DISTINCT c) AS chunks, count(m) AS mentions`,
+    )
+  ).records.map((r) => ({
+    docId: r.get('docId'),
+    chunks: Number(r.get('chunks')),
+    mentions: Number(r.get('mentions')),
+  }));
+  for (const o of orphanRows) {
+    findings.push({
+      type: 'orphan_chunks',
+      docId: o.docId,
+      title: `（PG 中无此文档）${o.chunks} 个孤儿 Chunk / ${o.mentions} 条 MENTIONS 边`,
+      chunks: o.chunks,
+      mentions: o.mentions,
+    });
+  }
+
   await session.close();
   await driver.close();
 
@@ -190,8 +227,12 @@ async function main() {
     const n = findings.filter((f) => f.type === 'stale_fields' && f.layer === layer).length;
     return `${layer}=${n}`;
   });
+  const orphanTotal = findings
+    .filter((f) => f.type === 'orphan_chunks')
+    .reduce((n, f) => n + (f.chunks ?? 0), 0);
   console.log(
-    `对账完成：文档 ${docs.length} 篇，差集 ${findings.length} 条（stale 分层 ${staleByLayer.join(' ')}）`,
+    `对账完成：文档 ${docs.length} 篇，差集 ${findings.length} 条` +
+      `（stale 分层 ${staleByLayer.join(' ')}；孤儿 Chunk ${orphanTotal} 个）`,
   );
   for (const [type, n] of Object.entries(summary)) console.log(`  ${type}: ${n}`);
   for (const f of findings) {
@@ -314,6 +355,33 @@ async function main() {
     }
     // 没有 layer 的旧条目（或未来新增层）明确报告，不假装修过
     console.log(`⚠️  stale_fields layer=${f.layer ?? '未知'} docId=${f.docId} 仅报告不修复`);
+  }
+
+  /**
+   * 孤儿 Chunk 修复：删掉 Chunk 节点及其出边（MENTIONS）。
+   *
+   * 用 DETACH DELETE 而不是只删边 —— 这个 Chunk 已经没有父文档，
+   * 留着它就是永久垃圾（检索走 HAS_CHUNK，永远碰不到它）。
+   * 实体节点不在这里删：其他文档可能还提及同一个实体，
+   * 清孤儿实体是 `removeDocGraph` 的职责，且这里删可能误伤。
+   */
+  for (const f of findings.filter((x) => x.type === 'orphan_chunks')) {
+    const d = neo4j.driver(
+      process.env.NEO4J_URI || 'bolt://127.0.0.1:7687',
+      neo4j.auth.basic(process.env.NEO4J_USER || 'neo4j', process.env.NEO4J_PASSWORD || ''),
+    );
+    const s = d.session();
+    const r = await s.run(
+      `MATCH (c:Chunk)
+       WHERE toString(c.docId) = $docId AND NOT EXISTS { (:Document)-[:HAS_CHUNK]->(c) }
+       DETACH DELETE c
+       RETURN count(*) AS deleted`,
+      { docId: f.docId },
+    );
+    const deleted = Number(r.records[0]?.get('deleted') ?? 0);
+    await s.close();
+    await d.close();
+    console.log(`修复 orphan_chunks docId=${f.docId} → 已删除 ${deleted} 个孤儿 Chunk`);
   }
 
   for (const f of findings.filter((x) => x.type === 'missing_in_es_doc')) {
