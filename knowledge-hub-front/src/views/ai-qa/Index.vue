@@ -134,6 +134,8 @@ const chatPanelRef = ref<InstanceType<typeof AiChatPanel>>()
 
 async function onSend(text: string): Promise<void> {
   if (streaming.value) return
+  const controller = new AbortController()
+  abortController = controller
   streaming.value = true
   streamText.value = ''
   timeline.value = []
@@ -152,7 +154,28 @@ async function onSend(text: string): Promise<void> {
     createdAt: new Date().toISOString(),
   })
 
-  abortController = new AbortController()
+  /** 提交助手消息 + 解除转圈；`finalized` 保证 finish 与 finally 都调时只生效一次 */
+  let finalized = false
+  function finalizeAnswer(): void {
+    if (finalized) return
+    finalized = true
+    if (streamText.value || streamSources.value.length || streamError.value) {
+      messages.value.push({
+        id: `local_ai_${Date.now()}`,
+        role: 'assistant',
+        content: streamText.value || streamError.value,
+        sources: streamSources.value.length ? streamSources.value : null,
+        // 带上本轮蓝图：与后端落库值一致，避免「刚答完」与「重新拉取后」渲染路径不同
+        surface: streamSurface.value,
+        createdAt: new Date().toISOString(),
+      })
+    }
+    streaming.value = false
+    streamText.value = ''
+    statusText.value = ''
+    void nextTick(scrollBottom)
+  }
+
   try {
     await streamChat(
       {
@@ -248,6 +271,7 @@ async function onSend(text: string): Promise<void> {
           // 工单 31 P4：finish 不再携带追问（后端改为 finish 之后单独下发）
           lastFinishedMessageId.value = d.messageId
           suggestions.value = d.suggestions ?? []
+          finalizeAnswer()
         },
         onSuggestions: (d) => {
           // 追问在 finish 之后才到（可能晚两秒），必须核对 messageId，
@@ -260,31 +284,17 @@ async function onSend(text: string): Promise<void> {
           streamError.value = d.message
         },
       },
-      abortController.signal,
+      controller.signal,
     )
   } catch (err) {
     if ((err as Error).name !== 'AbortError') {
       streamError.value = err instanceof Error ? err.message : '网络异常，请稍后重试'
     }
   } finally {
-    // 流结束（含中断）：合并 assistant 消息到本地列表
-    if (streamText.value || streamSources.value.length || streamError.value) {
-      messages.value.push({
-        id: `local_ai_${Date.now()}`,
-        role: 'assistant',
-        content: streamText.value || streamError.value,
-        sources: streamSources.value.length ? streamSources.value : null,
-        // 带上本轮蓝图：与后端落库值一致，避免「刚答完」与「重新拉取后」渲染路径不同
-        surface: streamSurface.value,
-        createdAt: new Date().toISOString(),
-      })
-    }
-    streaming.value = false
-    streamText.value = ''
-    statusText.value = ''
+    // 用户中断、传输失败时等不到 finish 事件，靠这里收尾；正常结束是幂等空转
+    finalizeAnswer()
     // 过程时间线保留完成态（卡片可展开回看），下次发送或切换会话时重置
-    abortController = null
-    void nextTick(scrollBottom)
+    if (abortController === controller) abortController = null
     void refreshSessions()
   }
 }
