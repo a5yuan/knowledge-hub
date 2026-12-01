@@ -916,9 +916,20 @@ export class AiAgentService {
        * 断连（aborted）时跳过 —— 别为已经关掉的页面花一次模型调用。
        */
       if (!aborted) {
+        // 工单 32 追加段：追问的用量晚于首份账单（上面 usage 帧已序列化发出），
+        // 只补发新增条目，`partial: true` 让消费方区分「首份账单」与「补充账单」。
+        // 不能把首份 usage 挪到这里 —— 那等于把账单推回关键路径。
+        const billedBefore = this.tracing.usageSnapshot().length;
         const suggestions = await this.generateSuggestions(messages).catch(
           () => FALLBACK_SUGGESTIONS,
         );
+        const billedAfter = this.tracing.usageSnapshot();
+        if (this.tracing.usageEnabled && billedAfter.length > billedBefore) {
+          this.emit(res, 'usage', {
+            entries: billedAfter.slice(billedBefore),
+            partial: true,
+          });
+        }
         this.emit(res, 'data-suggestions', { messageId, suggestions });
       }
     } catch (err) {
