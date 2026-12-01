@@ -628,12 +628,27 @@ export class KgService {
     const countRows = await this.neo4j.runRead(`${match} ${where} RETURN count(*) AS total`, params);
     const total = Number(countRows[0]?.total ?? 0);
 
+    /**
+     * 工单 29 追加：entity 分支的两处计数与描述都要接可见性。
+     * - description 取可见文档 MENTIONS 边上的最新一条（实体节点全局值是后写覆盖）
+     * - mentionCount 经 HAS_CHUNK 回到 Document 再过滤，否则不可见文档也算进提及数
+     * - relatedCount 与 `searchEdges(related_to)` 同一判据（`rel.docs` provenance），
+     *   否则节点显示「关联 21 个」、展开只有 13 条边
+     * 分页语义不变：聚合在 WITH 之后，SKIP/LIMIT 仍在 RETURN 末尾。
+     */
+    const entityDocVis = docVisibleClause('vdE', scope);
+    const relationVis = relationVisibleClause('r', scope);
     const returnCypher =
       label === 'entity'
-        ? `OPTIONAL MATCH (chk:Chunk)-[:MENTIONS]->(e)
-           OPTIONAL MATCH (e)-[:RELATED_TO]-(o:Entity)
-           RETURN e.name AS name, e.type AS type, e.description AS description,
-                  count(DISTINCT chk) AS mentionCount, count(DISTINCT o) AS relatedCount
+        ? `OPTIONAL MATCH (vdE:Document)-[:HAS_CHUNK]->(chk:Chunk)-[mr:MENTIONS]->(e)
+           ${entityDocVis ? `WHERE ${entityDocVis}` : ''}
+           WITH e, count(DISTINCT chk) AS mentionCount,
+                last([x IN collect(mr.description) WHERE x IS NOT NULL]) AS descFromVisible
+           OPTIONAL MATCH (e)-[r:RELATED_TO]-(o:Entity)
+           ${relationVis ? `WHERE ${relationVis}` : ''}
+           RETURN e.name AS name, e.type AS type,
+                  coalesce(descFromVisible, e.description) AS description,
+                  mentionCount, count(DISTINCT o) AS relatedCount
            ORDER BY mentionCount DESC, name SKIP $skip LIMIT $limit`
         : label === 'document'
           ? `RETURN d.docId AS docId, d.title AS title
