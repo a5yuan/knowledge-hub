@@ -86,10 +86,12 @@ async function main() {
     process.stdout.write(`  [${i + 1}/${CASES.length}] ${c.q.slice(0, 24)} … `);
     const r = await sseStream(token, { content: c.q, temperature: EVAL_TEMPERATURE });
     const s = summarizeTurn(r.events, r.wall_ms);
-    const usageEvt = r.events.filter((e) => e.type === 'usage').at(-1);
-    const entries = Array.isArray(usageEvt?.data?.entries)
-      ? usageEvt.data.entries
-      : [];
+    // 工单 32 追加段后一轮会有两份账单：首份（plan/grade/answer）与
+    // partial 补充账单（suggestions 等）。只取 .at(-1) 会漏掉首份，必须全并。
+    const entries = r.events
+      .filter((e) => e.type === 'usage')
+      .flatMap((e) => (Array.isArray(e.data?.entries) ? e.data.entries : []));
+    const usageEvt = r.events.find((e) => e.type === 'usage');
     const answer = s.answer ?? '';
 
     turns.push({
