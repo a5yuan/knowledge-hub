@@ -19,7 +19,9 @@
  * | missing_in_es_doc | 同上，但 kh_document 无快照 | **只报告**（快照要正文，脚本不重建） |
  * | missing_in_graph | 同上，但 Neo4j 无 Document 节点 | 重投 kg 队列 |
  * | residual | 非发布态或已删，但索引里仍有残留 | 删三套索引 |
- * | stale_fields | 已发布且索引存在，但 team_id/is_public/status/标题与 PG 不一致 | 字段级更新 |
+ * | stale_fields (layer=chunk) | 分块冗余的 team_id/is_public/status/doc_title 与 PG 不一致 | 字段级更新 |
+ * | stale_fields (layer=doc) | kh_document 的 title/team_id/is_public/status/author_id 与 PG 不一致 | 部分更新（不碰正文） |
+ * | stale_fields (layer=graph) | Neo4j Document 节点同名字段与 PG 不一致 | SET 字段 |
  *
  * ## 用法（knowledge-hub-backend 目录下）
  *
@@ -73,6 +75,28 @@ async function firstChunk(docId) {
   return j.hits?.hits?.[0]?._source ?? null;
 }
 
+/** kh_document 快照（_id = docId）；不存在返回 null */
+async function esDocSource(docId) {
+  try {
+    const j = await es(`/kh_document/_doc/${encodeURIComponent(docId)}`);
+    return j?._source ?? null;
+  } catch (err) {
+    if (String(err.message).includes('→ 404')) return null;
+    throw err;
+  }
+}
+
+/** Neo4j Document 节点的属性副本（同名四字段 + title）；节点不存在返回空对象 */
+async function graphDocProps(session, docId) {
+  const r = await session.run(
+    `MATCH (d:Document {docId: $docId})
+     RETURN d.title AS title, d.team_id AS team_id, d.is_public AS is_public,
+            d.status AS status, d.author_id AS author_id`,
+    { docId },
+  );
+  return r.records[0]?.toObject() ?? {};
+}
+
 const same = (a, b) => (a ?? null) === (b ?? null) || String(a ?? '') === String(b ?? '');
 
 async function main() {
@@ -107,13 +131,15 @@ async function main() {
   for (const doc of docs) {
     const published = Number(doc.status) === 1 && doc.deleted !== true;
     const chunks = await countIn('kh_chunk', doc.id);
-    const inEsDoc = (await countIn('kh_document', doc.id)) > 0;
+    const esDoc = await esDocSource(doc.id);
+    const inEsDoc = esDoc !== null;
     const inGraph = graphIds.has(doc.id);
 
     if (published) {
       if (chunks === 0) findings.push({ type: 'missing_in_chunks', docId: doc.id, title: doc.title });
       if (!inEsDoc) findings.push({ type: 'missing_in_es_doc', docId: doc.id, title: doc.title });
       if (!inGraph) findings.push({ type: 'missing_in_graph', docId: doc.id, title: doc.title });
+      // 三层各查各的：chunk 冗余四字段 + doc_title，kh_document 与 Neo4j Document 各有一份属性副本
       if (chunks > 0) {
         const src = await firstChunk(doc.id);
         const stale = [];
@@ -122,7 +148,30 @@ async function main() {
         if (!same(src?.status, doc.status)) stale.push('status');
         if (!same(src?.doc_title, doc.title)) stale.push('doc_title');
         if (stale.length) {
-          findings.push({ type: 'stale_fields', docId: doc.id, title: doc.title, fields: stale });
+          findings.push({ type: 'stale_fields', layer: 'chunk', docId: doc.id, title: doc.title, fields: stale });
+        }
+      }
+      if (esDoc) {
+        const stale = [];
+        if (!same(esDoc.title, doc.title)) stale.push('title');
+        if (!same(esDoc.team_id, doc.team_id)) stale.push('team_id');
+        if (!same(esDoc.is_public, doc.is_public)) stale.push('is_public');
+        if (!same(esDoc.status, doc.status)) stale.push('status');
+        if (!same(esDoc.author_id, doc.author_id)) stale.push('author_id');
+        if (stale.length) {
+          findings.push({ type: 'stale_fields', layer: 'doc', docId: doc.id, title: doc.title, fields: stale });
+        }
+      }
+      if (inGraph) {
+        const props = await graphDocProps(session, doc.id);
+        const stale = [];
+        if (!same(props.title, doc.title)) stale.push('title');
+        if (!same(props.team_id, doc.team_id)) stale.push('team_id');
+        if (!same(props.is_public, doc.is_public)) stale.push('is_public');
+        if (!same(props.status, doc.status)) stale.push('status');
+        if (!same(props.author_id, doc.author_id)) stale.push('author_id');
+        if (stale.length) {
+          findings.push({ type: 'stale_fields', layer: 'graph', docId: doc.id, title: doc.title, fields: stale });
         }
       }
     } else if (chunks > 0 || inEsDoc || inGraph) {
@@ -133,11 +182,22 @@ async function main() {
   await driver.close();
 
   const summary = findings.reduce((acc, f) => ({ ...acc, [f.type]: (acc[f.type] ?? 0) + 1 }), {});
-  console.log(`对账完成：文档 ${docs.length} 篇，差集 ${findings.length} 条`);
+  /**
+   * 结尾文案必须说清覆盖范围：此前的「对账完成：文档 N 篇，差集 0 条」
+   * 在 doc 层与 graph 层根本没查的情况下也会打印，M=0 被读成「三套索引全一致」。
+   */
+  const staleByLayer = ['chunk', 'doc', 'graph'].map((layer) => {
+    const n = findings.filter((f) => f.type === 'stale_fields' && f.layer === layer).length;
+    return `${layer}=${n}`;
+  });
+  console.log(
+    `对账完成：文档 ${docs.length} 篇，差集 ${findings.length} 条（stale 分层 ${staleByLayer.join(' ')}）`,
+  );
   for (const [type, n] of Object.entries(summary)) console.log(`  ${type}: ${n}`);
   for (const f of findings) {
+    const layer = f.layer ? ` layer=${f.layer}` : '';
     const extra = f.fields ? ` fields=${f.fields.join(',')}` : '';
-    console.log(`  - [${f.type}] ${f.docId} ${f.title}${extra}`);
+    console.log(`  - [${f.type}]${layer} ${f.docId} ${f.title}${extra}`);
   }
 
   const jsonPath = value('json');
@@ -197,21 +257,63 @@ async function main() {
 
   for (const f of findings.filter((x) => x.type === 'stale_fields')) {
     const doc = docs.find((d) => d.id === f.docId);
-    const chunkFields = {};
-    if (f.fields.includes('team_id')) chunkFields.team_id = doc.team_id;
-    if (f.fields.includes('is_public')) chunkFields.is_public = doc.is_public;
-    if (f.fields.includes('status')) chunkFields.status = doc.status;
-    if (f.fields.includes('doc_title')) chunkFields.doc_title = doc.title;
-    if (Object.keys(chunkFields).length) {
-      await es('/kh_chunk/_update_by_query?refresh=true&conflicts=proceed', {
-        method: 'POST',
-        body: JSON.stringify({
-          query: { term: { doc_id: f.docId } },
-          script: { lang: 'painless', source: 'ctx._source.putAll(params.f)', params: { f: chunkFields } },
-        }),
-      });
+    if (f.layer === 'chunk') {
+      const chunkFields = {};
+      if (f.fields.includes('team_id')) chunkFields.team_id = doc.team_id;
+      if (f.fields.includes('is_public')) chunkFields.is_public = doc.is_public;
+      if (f.fields.includes('status')) chunkFields.status = doc.status;
+      if (f.fields.includes('doc_title')) chunkFields.doc_title = doc.title;
+      if (Object.keys(chunkFields).length) {
+        await es('/kh_chunk/_update_by_query?refresh=true&conflicts=proceed', {
+          method: 'POST',
+          body: JSON.stringify({
+            query: { term: { doc_id: f.docId } },
+            script: { lang: 'painless', source: 'ctx._source.putAll(params.f)', params: { f: chunkFields } },
+          }),
+        });
+      }
+      console.log(`修复 stale_fields layer=chunk docId=${f.docId} fields=${f.fields.join(',')}`);
+      continue;
     }
-    console.log(`修复 stale_fields docId=${f.docId} fields=${f.fields.join(',')}`);
+    if (f.layer === 'doc') {
+      /**
+       * doc 层用部分更新：只改有差异的字段，**不重投整篇快照**。
+       * 快照需要正文，脚本拿不到（正文在 Mongo）；重投一个没有 content 的文档，
+       * 检索里会出现一个点进去是空的命中项。与 missing_in_es_doc「只报告」同一理由。
+       */
+      const docFields = {};
+      if (f.fields.includes('title')) docFields.title = doc.title;
+      if (f.fields.includes('team_id')) docFields.team_id = doc.team_id;
+      if (f.fields.includes('is_public')) docFields.is_public = doc.is_public;
+      if (f.fields.includes('status')) docFields.status = doc.status;
+      if (f.fields.includes('author_id')) docFields.author_id = doc.author_id;
+      await es(`/kh_document/_update/${encodeURIComponent(f.docId)}?refresh=true`, {
+        method: 'POST',
+        body: JSON.stringify({ doc: docFields }),
+      });
+      console.log(`修复 stale_fields layer=doc docId=${f.docId} fields=${f.fields.join(',')}`);
+      continue;
+    }
+    if (f.layer === 'graph') {
+      const props = {};
+      if (f.fields.includes('title')) props.title = doc.title;
+      if (f.fields.includes('team_id')) props.team_id = doc.team_id;
+      if (f.fields.includes('is_public')) props.is_public = doc.is_public;
+      if (f.fields.includes('status')) props.status = doc.status;
+      if (f.fields.includes('author_id')) props.author_id = doc.author_id;
+      const d = neo4j.driver(
+        process.env.NEO4J_URI || 'bolt://127.0.0.1:7687',
+        neo4j.auth.basic(process.env.NEO4J_USER || 'neo4j', process.env.NEO4J_PASSWORD || ''),
+      );
+      const s = d.session();
+      await s.run('MATCH (d:Document {docId: $docId}) SET d += $props', { docId: f.docId, props });
+      await s.close();
+      await d.close();
+      console.log(`修复 stale_fields layer=graph docId=${f.docId} fields=${f.fields.join(',')}`);
+      continue;
+    }
+    // 没有 layer 的旧条目（或未来新增层）明确报告，不假装修过
+    console.log(`⚠️  stale_fields layer=${f.layer ?? '未知'} docId=${f.docId} 仅报告不修复`);
   }
 
   for (const f of findings.filter((x) => x.type === 'missing_in_es_doc')) {
