@@ -16,7 +16,16 @@ export const ExtractionSchema = z.object({
     z.object({
       name: z.string().describe('实体名称，如：张三、阿里巴巴、Vue'),
       type: z.enum(ENTITY_TYPES).describe('实体类型'),
-      description: z.string().optional().describe('一句话实体描述'),
+      /**
+       * 工单 34：**必须不是 optional**。
+       *
+       * `withStructuredOutput` 走 function calling，zod 的 `.optional()` 会让该字段
+       * 从 tool 的 `required` 列表里消失，模型就不会填 —— 实测同一段文本、同一个 prompt：
+       *   optional  → 9 个实体，0 个带 description
+       *   必填      → 13 个实体，13 个带 description
+       * 只改 prompt 不够，schema 必须一起改。允许空字符串表示"本片段没有描述"。
+       */
+      description: z.string().describe('用本片段原文对该实体的一句话描述（≤40 字）；确实没有则填空字符串'),
     }),
   ),
   relations: z.array(
@@ -38,7 +47,9 @@ const SYSTEM_PROMPT = `你是企业知识库的知识图谱构建助手。从给
 2. 只抽取文本中明确出现的实体，不要编造；实体名保持原文写法
 3. 关系的 source 和 target 必须出自本次抽取的 entities 列表
 4. relation 用简短动词短语（如：隶属、参与、使用、研发、任职）
-5. 没有可抽取的内容时返回空数组`;
+5. **每个实体都必须填 description**：用本片段里对该实体的描述，一句话（不超过 40 字），
+   取自原文而非编造；片段里确实没有任何描述时留空字符串，不要填"未知"之类的占位词
+6. 没有可抽取的内容时返回空数组`;
 
 /**
  * 实体/关系抽取服务（对应架构图"抽取实体""抽取关系"）
