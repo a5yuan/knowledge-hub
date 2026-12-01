@@ -473,7 +473,8 @@ export class KgService {
          ${docVisO ? `WHERE ${docVisO}` : ''}
        WITH e, count(DISTINCT vdO) AS mentionCount,
             last([x IN collect(mrO.description) WHERE x IS NOT NULL]) AS descFromVisible
-       OPTIONAL MATCH (e)-[:RELATED_TO]-(o:Entity)
+       OPTIONAL MATCH (e)-[r:RELATED_TO]-(o:Entity)
+         ${relationVis ? `WHERE ${relationVis}` : ''}
        RETURN e.name AS name, e.type AS type,
               coalesce(descFromVisible, e.description) AS description,
               mentionCount, count(DISTINCT o) AS relatedCount`,
