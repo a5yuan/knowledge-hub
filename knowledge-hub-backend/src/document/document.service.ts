@@ -712,8 +712,19 @@ export class DocumentService {
              * 时的值：旧团队仍能召回到它（越权），新团队召回不到（漏召回），引用卡片显示旧标题。
              */
             const changed = diffAttributeChanges(before, snapshotOf(saved));
-            if (changed.length > 0) {
-                await this.syncIndexAttributes(saved, changed);
+            /**
+             * 工单 28：tags 是派生值（取自关联表），不进 AttributeSnapshot 的字段比对 ——
+             * 它没有「PG 列」可比，快照里也不该出现。传了 tag_ids 就是一次标签变更；
+             * 已发布文档必须把它写进 kh_document.tags，否则 `/search?tags=新标签` 召回不到、
+             * `/search?tags=已删标签` 反而仍命中（首次发布路径由 dispatchIndex 投递，见 :649）。
+             * 只对已发布状态同步：草稿/待审/归档在索引里没有快照，查名只会换来一条 404 warn。
+             */
+            const tags =
+                tag_ids !== undefined && saved.status === STATUS_PUBLISHED
+                    ? await this.tagsService.getTagNamesByDocument(docId)
+                    : undefined;
+            if (changed.length > 0 || tags !== undefined) {
+                await this.syncIndexAttributes(saved, changed, tags);
             }
         }
         // 19 号工单：审计埋点（变更摘要取自 before/after 快照 diff）
@@ -767,7 +778,11 @@ export class DocumentService {
      * 逐项独立 try/catch：索引不可用时降级为 ERROR 日志，不阻断保存本身
      * —— 但这正是「对账（工单 30）是必要组成而不是可选项」的原因。
      */
-    private async syncIndexAttributes(doc: KhDocument, changed: AttributeField[]): Promise<void> {
+    private async syncIndexAttributes(
+        doc: KhDocument,
+        changed: AttributeField[],
+        tags?: string[],
+    ): Promise<void> {
         const set = new Set(changed);
         const docFields: Record<string, unknown> = {};
         if (set.has('title')) docFields.title = doc.title;
@@ -777,6 +792,11 @@ export class DocumentService {
         if (set.has('team_id')) docFields.team_id = doc.team_id;
         if (set.has('is_public')) docFields.is_public = doc.is_public;
         if (set.has('status')) docFields.status = doc.status;
+        // tags 是派生值，不走 changed 比对：传进来即代表本次标签有变更。
+        // 语义对齐首次发布路径（dispatchIndex）：空数组写 null，keyword 数组里 [] 与「不写」不是一回事
+        if (tags !== undefined) docFields.tags = tags.length > 0 ? tags : null;
+        // 日志里要能看见 tags 这次也同步了，但它不是 AttributeField
+        const fields = tags !== undefined ? [...changed, 'tags'] : changed;
 
         // 分块冗余可见性四字段与标题，摘要/分类不存
         const chunkFields: Record<string, unknown> = {};
@@ -811,11 +831,11 @@ export class DocumentService {
                 await run();
             } catch (err) {
                 this.logger.error(
-                    `属性同步失败 index=${index} docId=${doc.id} fields=${changed.join(',')}: ${(err as Error).message}`,
+                    `属性同步失败 index=${index} docId=${doc.id} fields=${fields.join(',')}: ${(err as Error).message}`,
                 );
             }
         }
-        this.logger.log(`属性同步完成 docId=${doc.id} fields=${changed.join(',')}`);
+        this.logger.log(`属性同步完成 docId=${doc.id} fields=${fields.join(',')}`);
     }
 
     /**
