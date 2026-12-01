@@ -384,11 +384,21 @@ export class KgService {
     const relationVis = relationVisibleClause('r', scope);
     const params: Record<string, unknown> = { docIds, limit: lim, ...visibilityParams(scope) };
 
-    // ① 种子实体：这些文档提及的实体
+    /**
+     * ① 种子实体：这些文档提及的实体。
+     *
+     * 描述只能取**种子文档自己**的 MENTIONS 边（工单 29 追加）：实体节点上的
+     * `description` 是跨文档共享的全局值，后写覆盖，可能来自别的团队。`$docIds`
+     * 的唯一调用方 `AiAgentService.preSearchGraph` 传的是 `ragSearch.search(..., scope)`
+     * 的结果，已经过可见性过滤，所以这里不再套 `docVisibleClause`；若将来出现
+     * 未过滤的调用方，必须在种子 MATCH 上补 `docVisibleClause('d', scope)`。
+     */
     const seeds = (await this.neo4j.runRead(
-      `MATCH (d:Document)-[:HAS_CHUNK]->(:Chunk)-[:MENTIONS]->(e:Entity)
+      `MATCH (d:Document)-[:HAS_CHUNK]->(:Chunk)-[mr:MENTIONS]->(e:Entity)
        WHERE toString(d.docId) IN $docIds
-       RETURN DISTINCT e.name AS name, e.type AS type, e.description AS description
+       WITH e, last([x IN collect(mr.description) WHERE x IS NOT NULL]) AS descFromVisible
+       RETURN e.name AS name, e.type AS type,
+              coalesce(descFromVisible, e.description) AS description
        ORDER BY name LIMIT $limit`,
       params,
     )) as unknown as KgEntityHit[];
