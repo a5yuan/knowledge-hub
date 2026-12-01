@@ -826,16 +826,25 @@ export class DocumentService {
             tasks.push(['neo4j', () => this.kg.updateDocMeta(doc.id, neo4jFields)]);
         }
 
+        const failed: string[] = [];
         for (const [index, run] of tasks) {
             try {
                 await run();
             } catch (err) {
+                failed.push(index);
                 this.logger.error(
                     `属性同步失败 index=${index} docId=${doc.id} fields=${fields.join(',')}: ${(err as Error).message}`,
                 );
             }
         }
-        this.logger.log(`属性同步完成 docId=${doc.id} fields=${fields.join(',')}`);
+        // 「完成」与「部分失败」互斥：值班 grep「属性同步完成」必须等价于三套索引全绿
+        if (failed.length === 0) {
+            this.logger.log(`属性同步完成 docId=${doc.id} fields=${fields.join(',')}`);
+        } else {
+            this.logger.log(
+                `属性同步部分失败 indexes=${failed.join(',')} docId=${doc.id} fields=${fields.join(',')}`,
+            );
+        }
     }
 
     /**
