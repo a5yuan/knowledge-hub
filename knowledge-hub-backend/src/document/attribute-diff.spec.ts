@@ -1,10 +1,9 @@
-import { diffAttributeChanges, type AttributeSnapshot } from './attribute-diff';
+import { ATTRIBUTE_FIELDS, diffAttributeChanges, type AttributeSnapshot } from './attribute-diff';
 
 const base: AttributeSnapshot = {
   title: '项目立项与审批流程',
   summary: '摘要',
   category_id: '7514302224751661056',
-  folder_id: null,
   author_id: '1000000000000000001',
   team_id: '8000000000000000002',
   is_public: false,
@@ -27,6 +26,12 @@ describe('属性变更判定（工单 28）', () => {
       'author_id',
     ]);
     expect(diffAttributeChanges({ ...base, author_id: null }, base)).toEqual(['author_id']);
+  });
+
+  it('目录不在判定范围内（三套索引都没有 folder_id，同步它只会发空更新）', () => {
+    const moved = { ...base, folder_id: '7514302224751661000' } as unknown as AttributeSnapshot;
+    expect(diffAttributeChanges(base, moved)).toEqual([]);
+    expect(ATTRIBUTE_FIELDS).not.toContain('folder_id');
   });
 
   it('改公开性 → 命中 is_public（false 与 true 都要能识别，不能用真值判断）', () => {

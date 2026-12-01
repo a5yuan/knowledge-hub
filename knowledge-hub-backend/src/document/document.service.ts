@@ -793,9 +793,12 @@ export class DocumentService {
         if (set.has('is_public')) neo4jFields.is_public = doc.is_public;
         if (set.has('status')) neo4jFields.status = doc.status;
 
-        const tasks: Array<[string, () => Promise<unknown>]> = [
-            ['kh_document', () => this.docIndex.updateMeta(doc.id, docFields)],
-        ];
+        // 三个索引各自可能得到空字段集（例如只改了索引里没有的字段），
+        // 空更新对 ES 是无意义的 noop 请求、对 Neo4j 是空 SET，一律跳过
+        const tasks: Array<[string, () => Promise<unknown>]> = [];
+        if (Object.keys(docFields).length > 0) {
+            tasks.push(['kh_document', () => this.docIndex.updateMeta(doc.id, docFields)]);
+        }
         if (Object.keys(chunkFields).length > 0) {
             tasks.push(['kh_chunk', () => this.vectorIndex.updateChunkMeta(doc.id, chunkFields)]);
         }
