@@ -161,7 +161,8 @@ async function caseKgSearch(tokens, docId) {
     return record('C2', '图谱检索：团队外账号不得返回团队实体/关系', 'INCONCLUSIVE',
       `正对照失败——成员也查不到实体「${ENTITY}」（返回 ${JSON.stringify(names(member))}）`)
   }
-  const leaked = outsiderEntities.includes(ENTITY) || outsiderDocEdges.includes(docId)
+  const leaked =
+    outsiderEntities.includes(ENTITY) || outsiderDocEdges.includes(docId) || outsiderEdges.length > 0
   record('C2', '图谱检索：团队外账号不得返回团队实体/关系', leaked ? 'FAIL' : 'PASS',
     leaked
       ? `外人拿到实体 ${JSON.stringify(outsiderEntities.slice(0, 5))} / docEdges=${JSON.stringify(outsiderDocEdges)} / 关系 ${JSON.stringify(outsiderEdges.slice(0, 3))}`
