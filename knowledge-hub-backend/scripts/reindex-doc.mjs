@@ -12,12 +12,14 @@
  *
  * ⚠️ 换 embedding 模型时必须带 `--purge`：消费侧按 `docId:chunkIndex` 幂等 upsert，
  * 不清旧数据的话，分块数一旦变少会留下旧模型空间的孤儿向量（检索时混进不同空间的结果）。
+ * `--purge` 只在 `--queues` 含 rag 时生效 —— kg 管线不写 `kh_chunk`，清了不会重建。
  *
  * ## 用法（在 knowledge-hub-backend 目录下）
  *
  *   node scripts/reindex-doc.mjs --doc-id 7532992098002276352
  *   node scripts/reindex-doc.mjs --all --dry-run
  *   node scripts/reindex-doc.mjs --all --queues rag
+ *   node scripts/reindex-doc.mjs --all --queues rag --purge   # 换 embedding 模型时
  *
  * ## 前提
  *
@@ -76,6 +78,24 @@ const { rows } = await db.query(
   params,
 )
 console.log(`待重放 ${rows.length} 篇：${rows.map((r) => r.id).join(', ') || '（无）'}`)
+
+/**
+ * `--purge` 只在 `--queues` 含 rag 时执行。
+ *
+ * `kh_chunk` 只有 rag 管线写（`VectorIndexService.bulkIndexChunks`）；kg 管线零 ES 写入，
+ * 只写 Neo4j。所以 `--queues kg --purge` 是纯删除、没有重建：kNN 语义检索会一直返回空，
+ * 直到有人再重放一次 rag。换 embedding 模型时就是这么用的（当时恰好带了 rag）。
+ *
+ * 判定放在 dry-run 之前打印，这样 dry-run 也能看到「会清 / 会跳过」，而不必真跑。
+ */
+const purgeRequested = flag('purge')
+const willPurge = purgeRequested && queues.includes('rag')
+if (purgeRequested && !willPurge) {
+  console.log('--purge 已跳过：--queues 不含 rag，清掉 kh_chunk 不会重建')
+} else if (willPurge && rows.length > 0) {
+  console.log(`${dryRun ? '[dry-run] 将' : '将'}清理 kh_chunk：docIds=${rows.map((r) => r.id).join(',')}`)
+}
+
 if (rows.length === 0 || dryRun) {
   await db.end()
   process.exit(0)
@@ -93,7 +113,7 @@ async function purgeChunks(ids) {
   console.log(`已清理 kh_chunk：deleted=${json.deleted ?? 0}（docIds=${ids.join(',')}）`)
 }
 
-if (flag('purge')) {
+if (willPurge) {
   await purgeChunks(rows.map((r) => r.id))
 }
 
