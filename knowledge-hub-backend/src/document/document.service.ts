@@ -773,19 +773,22 @@ export class DocumentService {
         if (set.has('title')) docFields.title = doc.title;
         if (set.has('summary')) docFields.summary = doc.summary;
         if (set.has('category_id')) docFields.category_id = doc.category_id;
+        if (set.has('author_id')) docFields.author_id = doc.author_id;
         if (set.has('team_id')) docFields.team_id = doc.team_id;
         if (set.has('is_public')) docFields.is_public = doc.is_public;
         if (set.has('status')) docFields.status = doc.status;
 
-        // 分块只冗余可见性四字段与标题，摘要/分类/目录不存
+        // 分块冗余可见性四字段与标题，摘要/分类不存
         const chunkFields: Record<string, unknown> = {};
         if (set.has('title')) chunkFields.doc_title = doc.title;
+        if (set.has('author_id')) chunkFields.author_id = doc.author_id;
         if (set.has('team_id')) chunkFields.team_id = doc.team_id;
         if (set.has('is_public')) chunkFields.is_public = doc.is_public;
         if (set.has('status')) chunkFields.status = doc.status;
 
         const neo4jFields: Record<string, unknown> = {};
         if (set.has('title')) neo4jFields.title = doc.title;
+        if (set.has('author_id')) neo4jFields.author_id = doc.author_id;
         if (set.has('team_id')) neo4jFields.team_id = doc.team_id;
         if (set.has('is_public')) neo4jFields.is_public = doc.is_public;
         if (set.has('status')) neo4jFields.status = doc.status;
@@ -848,6 +851,7 @@ interface DocumentChangeSnapshot {
     summary: string | null;
     category_id: string | null;
     folder_id: string | null;
+    author_id: string | null;
     team_id: string | null;
     is_public: boolean;
     status: number;
@@ -869,6 +873,7 @@ function snapshotOf(doc: KhDocument): DocumentChangeSnapshot {
         summary: doc.summary,
         category_id: doc.category_id,
         folder_id: doc.folder_id,
+        author_id: doc.author_id,
         team_id: doc.team_id,
         is_public: doc.is_public,
         status: doc.status,

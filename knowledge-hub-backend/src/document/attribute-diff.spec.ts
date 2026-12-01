@@ -5,6 +5,7 @@ const base: AttributeSnapshot = {
   summary: '摘要',
   category_id: '7514302224751661056',
   folder_id: null,
+  author_id: '1000000000000000001',
   team_id: '8000000000000000002',
   is_public: false,
   status: 1,
@@ -19,6 +20,13 @@ describe('属性变更判定（工单 28）', () => {
     expect(diffAttributeChanges(base, { ...base, team_id: '8000000000000000001' })).toEqual([
       'team_id',
     ]);
+  });
+
+  it('改作者 → 命中 author_id（可见性规则 1 的判据，索引里存了副本）', () => {
+    expect(diffAttributeChanges(base, { ...base, author_id: '1000000000000000003' })).toEqual([
+      'author_id',
+    ]);
+    expect(diffAttributeChanges({ ...base, author_id: null }, base)).toEqual(['author_id']);
   });
 
   it('改公开性 → 命中 is_public（false 与 true 都要能识别，不能用真值判断）', () => {

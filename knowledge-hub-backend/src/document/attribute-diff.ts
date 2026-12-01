@@ -6,12 +6,16 @@
  * 混在一起写，迟早会出现「审计记了但索引没跟」或者反过来。
  *
  * 这里只列**索引里存了副本**的字段：正文不在其中（正文变化走重建，不走字段更新）。
+ *
+ * `author_id` 必须在列：它是可见性规则 1（本人文档）的判据，ES 与 Neo4j 都存了副本。
+ * 漏掉它，改作者之后索引里仍是旧作者 —— 旧作者继续按「本人文档」看到这篇。
  */
 export const ATTRIBUTE_FIELDS = [
   'title',
   'summary',
   'category_id',
   'folder_id',
+  'author_id',
   'team_id',
   'is_public',
   'status',
@@ -24,6 +28,7 @@ export interface AttributeSnapshot {
   summary: string | null;
   category_id: string | null;
   folder_id: string | null;
+  author_id: string | null;
   team_id: string | null;
   is_public: boolean;
   status: number;
