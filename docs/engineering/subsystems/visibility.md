@@ -62,9 +62,9 @@ updated: 2026-11-30
 
 | 类 | 判据 | 修复动作 |
 |---|---|---|
-| `missing_in_chunks` | status=1 且未删，`kh_chunk` 无分块 | 重投 rag |
-| `missing_in_es_doc` | 同上，`kh_document` 无快照 | **只报告**（快照需正文） |
-| `missing_in_graph` | 同上，Neo4j 无 `Document` 节点 | 重投 kg |
+| `missing_in_chunks` | status=1 且未删、**Mongo 正文非空且 `parse_state=success`**，`kh_chunk` 无分块 | 重投 rag |
+| `missing_in_es_doc` | status=1 且未删，`kh_document` 无快照（正文可为空） | **只报告**（快照需正文） |
+| `missing_in_graph` | 同 `missing_in_chunks` 的正文判据，Neo4j 无 `Document` 节点 | 重投 kg |
 | `residual` | 非发布态或已删，索引里仍有残留 | 三套索引删除 |
 | `stale_fields` | 已发布且存在，但四字段/标题与 PG 不一致 | 字段级更新 |
 
@@ -80,6 +80,10 @@ updated: 2026-11-30
    与 `ToolDeps.scope`。
 3. **不要给实体节点写全局 `description`**。它是跨文档共享的，后写覆盖；描述只能挂在
    `MENTIONS` 边上、按可见文档读。
+4. **索引消费者写入前必须回查 PG 当前 `status/deleted`**。消息是事件、不是真相：
+   approve 投递快照后立刻 archive，清理会先跑（快照还不存在，no-op），晚到的快照消息再把
+   `status=1` 写回去（工单 35 实测）。Search 消费者已 fail-closed（非已发布即丢弃并清快照），
+   新增消费者照此办理。
 
 ## 六、已知未覆盖面（写在这里，免得下次以为已经全了）
 

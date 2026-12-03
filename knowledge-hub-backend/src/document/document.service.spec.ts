@@ -118,3 +118,72 @@ describe('DocumentService.syncIndexAttributes 日志语义（工单 28）', () =
     expect(logged).toContain('fields=tags');
   });
 });
+
+/**
+ * 工单 35：创建即发布必须投递索引。
+ *
+ * REVIEW_ENABLED=false 时 POST /document 可以带 status=1 —— 文档落库即「已发布」。
+ * 原实现只写 PG，不投 rag/kg/search 任何一条消息，索引永远是空的，且对账都无从追溯。
+ */
+describe('DocumentService.create 创建即发布投递（工单 35）', () => {
+  function makeCreateService(status: number) {
+    const mq = { publish: jest.fn().mockResolvedValue(undefined) };
+    const contentModel = {
+      create: jest.fn().mockResolvedValue({ _id: { toString: () => 'content-id' } }),
+      findOne: jest.fn().mockResolvedValue({ content: '' }),
+    };
+    const saved = {
+      id: '7533717223832031232',
+      title: '创建即发布',
+      status,
+      author_id: '1000000000000000001',
+      team_id: null,
+      is_public: false,
+      publish_time: status === 1 ? new Date() : null,
+    };
+    const documentRepo = {
+      create: jest.fn((input: Record<string, unknown>) => input),
+      save: jest.fn().mockResolvedValue(saved),
+    };
+    const tagsService = {
+      replaceDocumentTags: jest.fn(),
+      getTagIdsByDocuments: jest.fn().mockResolvedValue(new Map()),
+      getTagNamesByDocument: jest.fn().mockResolvedValue([]),
+    };
+    const operation = { record: jest.fn().mockResolvedValue(undefined) };
+    const config = { get: jest.fn().mockReturnValue(undefined) };
+    const svc = new DocumentService(
+      documentRepo as never,
+      {} as never, // reviewRepo
+      contentModel as never,
+      {} as never, // fileService
+      {} as never, // rustfs
+      mq as never,
+      {} as never, // vectorIndex
+      {} as never, // docIndex
+      {} as never, // kg
+      config as never,
+      tagsService as never,
+      operation as never,
+      {} as never, // userRepo
+    );
+    return { svc, mq };
+  }
+
+  it('status=1 → 投 rag、kg 与 search 快照三条消息', async () => {
+    const { svc, mq } = makeCreateService(1);
+
+    await svc.create({ title: '创建即发布', status: 1 } as never, undefined);
+
+    const keys = mq.publish.mock.calls.map((c) => c[0]);
+    expect(keys).toEqual(expect.arrayContaining(['rag', 'kg', 'document.index']));
+  });
+
+  it('status=0 → 不投递任何索引消息', async () => {
+    const { svc, mq } = makeCreateService(0);
+
+    await svc.create({ title: '草稿' } as never, undefined);
+
+    expect(mq.publish).not.toHaveBeenCalled();
+  });
+});

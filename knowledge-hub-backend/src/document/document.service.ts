@@ -193,6 +193,15 @@ export class DocumentService {
         if (tagIds.length > 0) {
             await this.tagsService.replaceDocumentTags(saved.id, tagIds);
         }
+        /**
+         * 工单 35：创建即发布（仅 REVIEW_ENABLED=false 时 dto.status=1 能走到这里）
+         * 必须与 /publish 一样投递三套索引 —— 否则 PG 已是「已发布」，索引里却什么都没有，
+         * 且没有任何消息可供对账追溯。此前该路径只落库、不投递。
+         */
+        if (saved.status === STATUS_PUBLISHED) {
+            await this.dispatchPublish(saved);
+            await this.dispatchIndex(saved);
+        }
         // 19 号工单：审计埋点（主体 + 标签全部落库成功后）
         await this.operation.record({
             action: 'upload',

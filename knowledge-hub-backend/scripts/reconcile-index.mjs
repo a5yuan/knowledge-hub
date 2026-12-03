@@ -15,9 +15,9 @@
  *
  * | 类 | 判据 | --fix 动作 |
  * |---|---|---|
- * | missing_in_chunks | status=1 且未删，但 kh_chunk 无分块 | 重投 rag 队列 |
- * | missing_in_es_doc | 同上，但 kh_document 无快照 | **只报告**（快照要正文，脚本不重建） |
- * | missing_in_graph | 同上，但 Neo4j 无 Document 节点 | 重投 kg 队列 |
+ * | missing_in_chunks | status=1 且未删、**Mongo 正文非空且 parse_state=success**，但 kh_chunk 无分块 | 重投 rag 队列 |
+ * | missing_in_es_doc | status=1 且未删，但 kh_document 无快照（正文可为空） | **只报告**（快照要正文，脚本不重建） |
+ * | missing_in_graph | 同 missing_in_chunks 的正文判据，但 Neo4j 无 Document 节点 | 重投 kg 队列 |
  * | residual | 非发布态或已删，但索引里仍有残留 | 删三套索引 |
  * | stale_fields (layer=chunk) | 分块冗余的 team_id/is_public/status/doc_title 与 PG 不一致 | 字段级更新 |
  * | stale_fields (layer=doc) | kh_document 的 title/team_id/is_public/status/author_id 与 PG 不一致 | 部分更新（不碰正文） |
@@ -43,6 +43,7 @@ import { writeFileSync } from 'node:fs';
 import pg from 'pg';
 import neo4j from 'neo4j-driver';
 import amqp from 'amqplib';
+import mongoose from 'mongoose';
 
 const { Client: PgClient } = pg;
 const argv = process.argv.slice(2);
@@ -124,6 +125,34 @@ async function main() {
   );
   await db.end();
 
+  /**
+   * 工单 35：missing_in_chunks / missing_in_graph 的判据必须与管线一致。
+   *
+   * `pipeline.service.ts:48` / `kg-pipeline.service.ts:49` 只在
+   * 「Mongo 正文非空且 parse_state=success」时分块 / 构图。空正文的已发布文档
+   * （元数据型 E2E 夹具）永远不会有分块和图谱节点，按旧判据会永久误报，
+   * 而 --fix 重投 rag/kg 也只是被管线再次跳过。
+   */
+  const indexableDocIds = new Set();
+  let bodyChecked = false;
+  if (process.env.MONGO_URI) {
+    await mongoose.connect(process.env.MONGO_URI);
+    const bodyRows = await mongoose.connection.db
+      .collection('document_content')
+      .find({ deleted: { $ne: true } })
+      .project({ documentId: 1, content: 1, parse_state: 1 })
+      .toArray();
+    for (const row of bodyRows) {
+      if (row.parse_state === 'success' && typeof row.content === 'string' && row.content.trim()) {
+        indexableDocIds.add(String(row.documentId));
+      }
+    }
+    await mongoose.disconnect();
+    bodyChecked = true;
+  } else {
+    console.warn('⚠️  未配置 MONGO_URI，无法识别空正文文档，missing_* 退回旧判据');
+  }
+
   const driver = neo4j.driver(
     process.env.NEO4J_URI || 'bolt://127.0.0.1:7687',
     neo4j.auth.basic(process.env.NEO4J_USER || 'neo4j', process.env.NEO4J_PASSWORD || ''),
@@ -142,11 +171,18 @@ async function main() {
     const esDoc = await esDocSource(doc.id);
     const inEsDoc = esDoc !== null;
     const inGraph = graphIds.has(doc.id);
+    // 工单 35：无正文的文档本来就不该有分块/图谱节点，不算 missing（与管线判据一致）
+    const hasBody = !bodyChecked || indexableDocIds.has(doc.id);
 
     if (published) {
-      if (chunks === 0) findings.push({ type: 'missing_in_chunks', docId: doc.id, title: doc.title });
+      if (hasBody && chunks === 0) {
+        findings.push({ type: 'missing_in_chunks', docId: doc.id, title: doc.title });
+      }
+      // 快照只需要元数据 + 正文（正文可为空），空正文文档仍应有 kh_document 快照
       if (!inEsDoc) findings.push({ type: 'missing_in_es_doc', docId: doc.id, title: doc.title });
-      if (!inGraph) findings.push({ type: 'missing_in_graph', docId: doc.id, title: doc.title });
+      if (hasBody && !inGraph) {
+        findings.push({ type: 'missing_in_graph', docId: doc.id, title: doc.title });
+      }
       // 三层各查各的：chunk 冗余四字段 + doc_title，kh_document 与 Neo4j Document 各有一份属性副本
       if (chunks > 0) {
         const src = await firstChunk(doc.id);
@@ -230,9 +266,15 @@ async function main() {
   const orphanTotal = findings
     .filter((f) => f.type === 'orphan_chunks')
     .reduce((n, f) => n + (f.chunks ?? 0), 0);
+  const emptyBodyPublished = bodyChecked
+    ? docs.filter(
+        (d) => Number(d.status) === 1 && d.deleted !== true && !indexableDocIds.has(d.id),
+      ).length
+    : 0;
   console.log(
     `对账完成：文档 ${docs.length} 篇，差集 ${findings.length} 条` +
-      `（stale 分层 ${staleByLayer.join(' ')}；孤儿 Chunk ${orphanTotal} 个）`,
+      `（stale 分层 ${staleByLayer.join(' ')}；孤儿 Chunk ${orphanTotal} 个` +
+      `${bodyChecked ? `；空正文已发布 ${emptyBodyPublished} 篇（不计 missing_*）` : ''}）`,
   );
   for (const [type, n] of Object.entries(summary)) console.log(`  ${type}: ${n}`);
   for (const f of findings) {
