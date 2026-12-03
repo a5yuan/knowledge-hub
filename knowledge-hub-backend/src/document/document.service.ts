@@ -22,6 +22,7 @@ import { QueryDocumentDto } from './dto/query-document.dto';
 import { UpdateDocumentDto } from './dto/update-document.dto';
 import { UploadDocumentDto } from './dto/upload-document.dto';
 import { ReviewActionDto } from './dto/review-action.dto';
+import { SaveContentDto } from './dto/save-content.dto';
 import { normalizeSnowflakeId } from '../common/utils/snowflake-id.util';
 import { FileService } from '../file/file.service';
 import { RustfsService } from '../storage/rustfs.service';
@@ -771,6 +772,88 @@ export class DocumentService {
             actor: user,
         });
         return { ...saved, tag_ids: tagIds };
+    }
+
+    /**
+     * 保存在线文档正文（工单 35）。
+     *
+     * 为什么需要这个接口：
+     * `create()` 只在 Mongo 建一条空正文记录（`parse_state='pending'`），而
+     * `parse_state='success'` **只有文件解析路径**（`processParse`）会置。
+     * 于是「在线新建 → 写正文 → 提审 → 审核」这条链路根本走不通：
+     * 正文永远是空，`approve()` 的空正文守卫会如实挡住它。
+     *
+     * 关键点：
+     * 1. 置 `parse_state='success'` —— 否则管线（`pipeline.service.ts:48`）仍然跳过
+     * 2. 同步 PG 的 `summary` / `word_count`，与文件解析路径的行为一致
+     * 3. 已发布的文档改正文后**必须重投索引**，否则检索命中的还是旧内容
+     *    （分块是按正文切的，改正文等于换掉整篇）
+     * 4. 草稿/待审不投递 —— 它们本来就该在索引里没有痕迹，发布时自然会投
+     */
+    async saveContent(id: string, dto: SaveContentDto, user?: AuthUser) {
+        const docId = normalizeSnowflakeId(id, 'id');
+        const doc = await this.documentRepo.findOne({
+            where: { id: docId, deleted: false },
+        });
+        if (!doc) {
+            throw new NotFoundException(`文档 ${docId} 不存在`);
+        }
+
+        const text = String(dto.content ?? '');
+        // DTO 已挡空串，这里再挡纯空白（"   \n" 过得了 IsNotEmpty，但等于没正文）
+        if (!text.trim()) {
+            throw new BadRequestException('正文不能为空（或只有空白字符）');
+        }
+
+        /**
+         * 正文记录可能已逻辑删除（文档被删过又恢复之类），
+         * 所以查的时候**不带 deleted 过滤**，找到就复活，找不到才新建 ——
+         * 直接 create 会撞 `documentId` 的唯一索引。
+         */
+        let contentDoc = await this.contentModel.findOne({ documentId: docId });
+        if (!contentDoc) {
+            contentDoc = await this.contentModel.create({ documentId: docId });
+        }
+        contentDoc.content = text;
+        contentDoc.format = dto.format ?? 'markdown';
+        contentDoc.parse_state = 'success';
+        contentDoc.parse_error = '';
+        contentDoc.deleted = false;
+        await contentDoc.save();
+
+        // 与 processParse 同一套派生值算法，保证「在线写」与「文件解析」产出的摘要口径一致
+        const summary = text
+            .replace(/[#>*`~\[\]()!|>-]/g, '')
+            .trim()
+            .slice(0, 200);
+        const wordCount = text.replace(/\s/g, '').length;
+        await this.documentRepo.update({ id: docId }, { summary, word_count: wordCount });
+
+        // 已发布（或已归档但仍可能被检索到）时要重建索引，否则检索结果与正文脱节
+        const published = doc.status === STATUS_PUBLISHED;
+        if (published) {
+            // 投递用的快照要带上刚算出来的 summary/word_count，不能读旧值
+            const snapshot = { ...doc, summary, word_count: wordCount };
+            await this.dispatchPublish(snapshot);
+            await this.dispatchIndex(snapshot);
+        }
+
+        await this.operation.record({
+            action: 'update',
+            target_type: 'document',
+            target_id: docId,
+            target_title: doc.title,
+            detail: published ? '更新正文（已重投索引）' : '更新正文',
+            actor: user,
+        });
+
+        return {
+            id: docId,
+            word_count: wordCount,
+            summary,
+            parse_state: 'success',
+            reindexed: published,
+        };
     }
 
     /** 删除文档：PG 与 Mongo 均逻辑删除（deleted = true），并清理 ES 中 kh_chunk/kh_document 数据 */

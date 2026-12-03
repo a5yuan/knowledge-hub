@@ -275,3 +275,140 @@ describe('DocumentService.approve 空正文守卫（工单 35）', () => {
     expect(keys).toEqual(expect.arrayContaining(['rag', 'kg', 'document.index']));
   });
 });
+
+/**
+ * 工单 35：保存在线文档正文。
+ *
+ * 这是「在线创作」链路的最后一环 —— 没有它，`create()` 建出来的文档永远是空正文，
+ * 永远过不了 approve 的空正文守卫。
+ */
+describe('DocumentService.saveContent 保存在线正文（工单 35）', () => {
+  function makeService(opts: { status: number; existingContent?: boolean; notFound?: boolean }) {
+    const mq = { publish: jest.fn().mockResolvedValue(undefined) };
+    const doc = {
+      id: '7533717223832031232',
+      title: '在线文档',
+      status: opts.status,
+      author_id: '1000000000000000001',
+      category_id: null,
+      team_id: null,
+      is_public: false,
+      summary: '',
+      word_count: 0,
+      publish_time: opts.status === 1 ? new Date() : null,
+    };
+    const documentRepo = {
+      findOne: jest.fn().mockResolvedValue(opts.notFound ? null : { ...doc }),
+      update: jest.fn().mockResolvedValue(undefined),
+    };
+    const contentDoc: Record<string, unknown> = {
+      content: '',
+      format: 'markdown',
+      parse_state: 'pending',
+      parse_error: '',
+      deleted: false,
+      save: jest.fn().mockResolvedValue(undefined),
+    };
+    const contentModel = {
+      findOne: jest
+        .fn()
+        .mockResolvedValue(opts.existingContent === false ? null : contentDoc),
+      create: jest.fn().mockResolvedValue(contentDoc),
+    };
+    const operation = { record: jest.fn().mockResolvedValue(undefined) };
+    const svc = new DocumentService(
+      documentRepo as never,
+      {} as never,
+      contentModel as never,
+      {} as never,
+      {} as never,
+      mq as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      { get: jest.fn().mockReturnValue(undefined) } as never,
+      {
+        getTagIdsByDocuments: jest.fn().mockResolvedValue(new Map()),
+        getTagNamesByDocument: jest.fn().mockResolvedValue([]),
+      } as never,
+      operation as never,
+      {} as never,
+    );
+    return { svc, mq, contentDoc, documentRepo, contentModel };
+  }
+
+  it('写入正文并把 parse_state 置为 success（这是管线肯处理的前提）', async () => {
+    const { svc, contentDoc } = makeService({ status: 0 });
+
+    await svc.saveContent('7533717223832031232', { content: '# 标题\n\n正文内容。' } as never, undefined);
+
+    expect(contentDoc.parse_state).toBe('success');
+    expect(contentDoc.content).toBe('# 标题\n\n正文内容。');
+    expect(contentDoc.deleted).toBe(false);
+  });
+
+  it('同步 PG 的 summary 与 word_count（与文件解析路径同口径）', async () => {
+    const { svc, documentRepo } = makeService({ status: 0 });
+
+    await svc.saveContent('7533717223832031232', { content: '## 小标题\n\n一二三 四五六' } as never, undefined);
+
+    const patch = documentRepo.update.mock.calls[0][1] as { summary: string; word_count: number };
+    /**
+     * 与 `processParse` 同一套算法：只剥 markdown 标记，**不压缩空白**。
+     * 刻意不自己「优化」成单空格 —— 两条路径产出必须一致，
+     * 否则同一篇文档「上传发布」与「在线写」的摘要会不同。
+     */
+    expect(patch.summary).toBe('小标题\n\n一二三 四五六');
+    /**
+     * 字数 = 去掉所有空白后的字符数，**markdown 标记也算**（`##` 计 2）。
+     * 与 `processParse` 的 `markdown.replace(/\s/g, '').length` 完全一致。
+     */
+    expect(patch.word_count).toBe('##小标题一二三四五六'.length); // 11
+  });
+
+  it('草稿 → 不投递任何索引消息（发布时才投）', async () => {
+    const { svc, mq } = makeService({ status: 0 });
+
+    const result = await svc.saveContent('7533717223832031232', { content: '正文' } as never, undefined);
+
+    expect(mq.publish).not.toHaveBeenCalled();
+    expect((result as { reindexed: boolean }).reindexed).toBe(false);
+  });
+
+  it('已发布 → 重投 rag、kg 与 search 快照（否则检索还是旧内容）', async () => {
+    const { svc, mq } = makeService({ status: 1 });
+
+    const result = await svc.saveContent('7533717223832031232', { content: '新正文' } as never, undefined);
+
+    const keys = mq.publish.mock.calls.map((c) => c[0]);
+    expect(keys).toEqual(expect.arrayContaining(['rag', 'kg', 'document.index']));
+    expect((result as { reindexed: boolean }).reindexed).toBe(true);
+  });
+
+  it('正文是纯空白 → 拒绝（IsNotEmpty 拦不住 "   \\n"）', async () => {
+    const { svc, mq } = makeService({ status: 0 });
+
+    await expect(
+      svc.saveContent('7533717223832031232', { content: '   \n\t ' } as never, undefined),
+    ).rejects.toThrow(/正文不能为空/);
+    expect(mq.publish).not.toHaveBeenCalled();
+  });
+
+  it('文档不存在 → 404，且不写 Mongo 也不投递', async () => {
+    const { svc, mq, contentModel } = makeService({ status: 0, notFound: true });
+
+    await expect(
+      svc.saveContent('1', { content: '正文' } as never, undefined),
+    ).rejects.toThrow(/不存在/);
+    expect(contentModel.create).not.toHaveBeenCalled();
+    expect(mq.publish).not.toHaveBeenCalled();
+  });
+
+  it('正文记录不存在时补建一条（不能直接 update，会撞唯一索引）', async () => {
+    const { svc, contentModel } = makeService({ status: 0, existingContent: false });
+
+    await svc.saveContent('7533717223832031232', { content: '正文' } as never, undefined);
+
+    expect(contentModel.create).toHaveBeenCalledWith({ documentId: '7533717223832031232' });
+  });
+});

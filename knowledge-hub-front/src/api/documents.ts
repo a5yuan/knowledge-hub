@@ -239,6 +239,31 @@ export async function updateDocument(
   return request<DocumentWithOwner>({ baseURL, url, method: 'patch', data: payload })
 }
 
+/** 保存在线正文的返回：word_count/summary 由后端按与文件解析同口径算出 */
+export interface SaveContentResult {
+  id: string
+  word_count: number
+  summary: string
+  parse_state: string
+  /** 已发布文档改正文会重投索引（rag/kg/document.index） */
+  reindexed: boolean
+}
+
+/**
+ * 保存在线文档正文（工单 35）：`PUT /document/:id/content`。
+ *
+ * 补的是此前的断链：真实模式没有正文写入接口，编辑器只能只读。
+ * 后端会把 Mongo 的 `parse_state` 置为 `success` —— 这是索引管线肯处理该文档的前提。
+ */
+export async function saveDocumentContent(
+  id: string,
+  content: string,
+  format: 'markdown' | 'html' = 'markdown',
+): Promise<SaveContentResult> {
+  const { baseURL, url } = endpoint('documents', `/${id}/content`)
+  return request<SaveContentResult>({ baseURL, url, method: 'put', data: { content, format } })
+}
+
 /** 删除：真实通道 DELETE 返回 { success: true }，归一为 { id } 保持既有调用点不变 */
 export async function deleteDocument(id: string): Promise<{ id: string }> {
   const { baseURL, url } = endpoint('documents', `/${id}`)

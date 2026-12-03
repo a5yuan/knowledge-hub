@@ -2,18 +2,24 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { fetchDocument, updateDocument, type DocumentWithOwner } from '@/api/documents'
+import {
+  fetchDocument,
+  saveDocumentContent,
+  updateDocument,
+  type DocumentWithOwner,
+} from '@/api/documents'
 import { isRealResource, rawCall } from '@/api/endpoint'
 import { EMPTY_DOC, type EditorJSON } from '@/components/editor/json'
 import RichEditor from '@/components/editor/RichEditor.vue'
-import MarkdownView from '@/components/markdown/MarkdownView.vue'
 import type { Visibility } from '@/types/api'
 
 /**
- * 在线文档编辑页（工单 06 / 工单 03 降级）：
+ * 在线文档编辑页（工单 06 / 工单 03 / 工单 35）：
  * - Mock 模式：仅 type=online 可编辑，标题/内容防抖自动保存（1.5s），beforeunload keepalive 兜底
- * - 真实模式：后端 UpdateDocumentDto 无正文字段（contentJson 被静默剥离 = 数据丢失），
- *   降级为只读预览 + 顶部告警条，仅标题可改（PATCH title）；正文按 markdown 渲染（ADR-0006）
+ * - 真实模式：标题走 PATCH，正文走 **PUT /document/:id/content**（工单 35 新增）。
+ *   该接口会把 Mongo 的 `parse_state` 置为 `success` —— 索引管线的准入前提，
+ *   也是「在线创作 → 提审 → 审核 → 可检索」这条链路能走通的关键一环。
+ *   此前没有这个接口，真实模式只能只读（正文写了也存不进去）。
  */
 const route = useRoute()
 const router = useRouter()
@@ -30,6 +36,8 @@ const SAVE_DEBOUNCE_MS = 1500
 type SaveState = 'saved' | 'dirty' | 'saving'
 const saveState = ref<SaveState>('saved')
 
+/** 真实模式的正文基线（markdown 纯文本），用于脏判定与丢写保护 */
+let baselineText = ''
 let baseline = { title: '', json: '' }
 let saveTimer: ReturnType<typeof setTimeout> | undefined
 let saving = false
@@ -40,8 +48,8 @@ function currentJson(): string {
 }
 
 function isDirty(): boolean {
-  // 真实模式正文不可改：仅标题参与脏判定
-  if (realMode.value) return title.value !== baseline.title
+  // 真实模式：标题 + 正文都参与脏判定（工单 35 起正文可写）
+  if (realMode.value) return title.value !== baseline.title || contentText.value !== baselineText
   return title.value !== baseline.title || currentJson() !== baseline.json
 }
 
@@ -62,6 +70,12 @@ function onContentChange(json: EditorJSON): void {
   scheduleSave()
 }
 
+/** 真实模式正文输入（markdown 纯文本，工单 35） */
+function onContentTextInput(): void {
+  if (!doc.value) return
+  scheduleSave()
+}
+
 async function flushSave(): Promise<void> {
   if (!doc.value) return
   if (saving) {
@@ -75,14 +89,38 @@ async function flushSave(): Promise<void> {
   saving = true
   saveState.value = 'saving'
   try {
-    // 真实模式仅保存标题（contentJson 会被后端静默剥离，工单 03 最严重单点风险）
-    const payload = realMode.value
-      ? { title: title.value }
-      : { title: title.value, contentJson: content.value as Record<string, unknown> }
-    const updated = await updateDocument(doc.value.id, payload)
-    baseline = realMode.value
-      ? { title: updated.title, json: baseline.json }
-      : { title: updated.title, json: JSON.stringify(updated.contentJson ?? content.value) }
+    /**
+     * 工单 35：真实模式**分两条路**——
+     * 标题走 PATCH（`UpdateDocumentDto` 没有正文字段），
+     * 正文走 `PUT /document/:id/content`（置 parse_state=success 并重建索引）。
+     *
+     * 之前这里只有 PATCH title，正文写了也存不进去，所以整个页面被迫只读。
+     */
+    let updated: DocumentWithOwner
+    if (realMode.value) {
+      const titleChanged = title.value !== baseline.title
+      const contentChanged = contentText.value !== baselineText
+
+      if (titleChanged) {
+        updated = await updateDocument(doc.value.id, { title: title.value })
+        baseline.title = updated.title
+      } else {
+        updated = doc.value
+      }
+      if (contentChanged) {
+        await saveDocumentContent(doc.value.id, contentText.value)
+        baselineText = contentText.value
+      }
+    } else {
+      updated = await updateDocument(doc.value.id, {
+        title: title.value,
+        contentJson: content.value as Record<string, unknown>,
+      })
+      baseline = {
+        title: updated.title,
+        json: JSON.stringify(updated.contentJson ?? content.value),
+      }
+    }
     doc.value = updated
     notifyFailure = true
     // 保存期间可能又有输入：仍脏则继续调度，否则落定为已保存
@@ -104,18 +142,41 @@ async function flushSave(): Promise<void> {
  * rawCall 复用通道路径与鉴权决策；真实模式仅标题体 */
 function flushKeepalive(): void {
   if (!doc.value) return
+  const headers = (authHeader?: string | null): Record<string, string> => ({
+    'Content-Type': 'application/json',
+    ...(authHeader ? { Authorization: authHeader } : {}),
+  })
+
+  if (realMode.value) {
+    // 标题
+    if (title.value !== baseline.title) {
+      const call = rawCall('documents', `/${doc.value.id}`)
+      void fetch(call.url, {
+        method: 'PATCH',
+        keepalive: true,
+        headers: headers(call.authHeader),
+        body: JSON.stringify({ title: title.value }),
+      })
+    }
+    // 正文（工单 35）：关页时同样尽力保住，别让窗口关闭吞掉整篇内容
+    if (contentText.value !== baselineText) {
+      const call = rawCall('documents', `/${doc.value.id}/content`)
+      void fetch(call.url, {
+        method: 'PUT',
+        keepalive: true,
+        headers: headers(call.authHeader),
+        body: JSON.stringify({ content: contentText.value, format: 'markdown' }),
+      })
+    }
+    return
+  }
+
   const call = rawCall('documents', `/${doc.value.id}`)
-  const body = realMode.value
-    ? { title: title.value }
-    : { title: title.value, contentJson: content.value }
   void fetch(call.url, {
     method: 'PATCH',
     keepalive: true,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(call.authHeader ? { Authorization: call.authHeader } : {}),
-    },
-    body: JSON.stringify(body),
+    headers: headers(call.authHeader),
+    body: JSON.stringify({ title: title.value, contentJson: content.value }),
   })
 }
 
@@ -157,10 +218,12 @@ onMounted(async () => {
   try {
     const loaded = await fetchDocument(route.params.id as string)
     if (realMode.value) {
-      // 真实模式：正文为 markdown 纯文本，只读展示（不再按 type=online 拦截跳回，工单 03）
+      // 真实模式：正文是 Mongo 里的 markdown 纯文本，可编辑（工单 35 起可写回）
       doc.value = loaded
       title.value = loaded.title
-      contentText.value = (loaded as DocumentWithOwner & { content?: string | null }).content ?? '（无正文）'
+      const body = (loaded as DocumentWithOwner & { content?: string | null }).content ?? ''
+      contentText.value = body
+      baselineText = body
       baseline = { title: loaded.title, json: '' }
       return
     }
@@ -187,9 +250,6 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="editor-page">
-    <!-- 真实模式：后端 UpdateDocumentDto 无正文字段，正文只读（工单 03 不可逆降级项） -->
-    <el-alert v-if="realMode" title="后端暂未提供正文写入接口：正文只读，仅标题可保存"
-      type="warning" :closable="false" class="real-mode-alert" show-icon />
     <div class="editor-head">
       <div class="head-main">
         <el-input v-model="title" class="title-input" maxlength="80" placeholder="请输入文档标题"
@@ -200,29 +260,35 @@ onBeforeUnmount(() => {
           <el-tag size="small" effect="plain">{{ doc ? VISIBILITY_LABEL[doc.visibility] : '—' }}</el-tag>
         </div>
       </div>
-      <div v-if="!realMode" class="save-state" :class="SAVE_STATE_META[saveState].cls">
+      <div v-if="doc" class="save-state" :class="SAVE_STATE_META[saveState].cls">
         <span class="state-dot" />
         {{ SAVE_STATE_META[saveState].label }}
       </div>
     </div>
     <RichEditor v-if="doc && !realMode" :model-value="content" @update:model-value="onContentChange" />
-    <!-- 真实模式：markdown 只读渲染（ADR-0006，与预览页/审核工作台同源） -->
-    <MarkdownView v-else-if="doc" :source="contentText" class="content-readonly" />
+    <!--
+      真实模式：markdown 原文可编辑（工单 35）。
+      保存后后端会把 parse_state 置为 success —— 索引管线才会处理这篇文档。
+    -->
+    <el-input v-else-if="doc" v-model="contentText" type="textarea" class="content-editor"
+      :autosize="{ minRows: 16, maxRows: 40 }" resize="vertical"
+      placeholder="在此用 Markdown 书写正文，保存后即可提审发布" @input="onContentTextInput" />
   </div>
 </template>
 
 <style scoped>
-.real-mode-alert {
-  margin-bottom: 12px;
+/* 真实模式正文编辑框（markdown 原文，工单 35） */
+.content-editor {
+  font-family: var(--font-mono, 'JetBrains Mono', Consolas, monospace);
+  font-size: 13px;
+  line-height: 1.7;
 }
 
-/* 真实模式正文容器（内层排版由 MarkdownView 自持） */
-.content-readonly {
-  margin: 0;
+.content-editor :deep(.el-textarea__inner) {
+  min-height: 360px;
   padding: 16px;
   background: #fafafa;
   border-radius: 4px;
-  min-height: 200px;
 }
 
 .editor-page {

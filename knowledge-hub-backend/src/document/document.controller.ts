@@ -3,6 +3,7 @@ import {
   Get,
   Post,
   Patch,
+  Put,
   Delete,
   Body,
   Param,
@@ -18,6 +19,7 @@ import { UpdateDocumentDto } from './dto/update-document.dto';
 import { QueryDocumentDto } from './dto/query-document.dto';
 import { UploadDocumentDto } from './dto/upload-document.dto';
 import { ReviewActionDto } from './dto/review-action.dto';
+import { SaveContentDto } from './dto/save-content.dto';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { RequirePermission } from '../auth/decorators/require-permission.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
@@ -108,6 +110,24 @@ export class DocumentController {
     @CurrentUser() user: AuthUser,
   ) {
     return this.documentService.update(id, dto, user);
+  }
+
+  /**
+   * 保存在线文档正文（工单 35）。
+   *
+   * 补的是断掉的最后一环：此前只有 `POST /document/upload`（文件解析）能写正文并置
+   * `parse_state='success'`，在线新建的文档永远是空正文 → 永远过不了 approve 的空正文守卫。
+   *
+   * 已发布文档改正文会**重建索引**（重投 rag/kg/document.index），否则检索到的还是旧内容。
+   */
+  @RequirePermission('document:edit')
+  @Put(':id/content')
+  saveContent(
+    @Param('id') id: string,
+    @Body() dto: SaveContentDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.documentService.saveContent(id, dto, user);
   }
 
   /**
