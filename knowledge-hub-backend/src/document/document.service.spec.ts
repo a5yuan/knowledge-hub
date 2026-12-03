@@ -187,3 +187,91 @@ describe('DocumentService.create 创建即发布投递（工单 35）', () => {
     expect(mq.publish).not.toHaveBeenCalled();
   });
 });
+
+/**
+ * 工单 35：空正文不得通过审核。
+ *
+ * 判据必须与两条索引管线一致（`parse_state === 'success'` 且正文非空）。
+ * 否则「审核通过 → 已发布 → 管线跳过 → 检索查不到」，审核人却以为发布成功了。
+ * 实测过的真实场景：4 篇空正文文档走完 approve，三套索引里一个分块都没有。
+ */
+describe('DocumentService.approve 空正文守卫（工单 35）', () => {
+  function makeApproveService(content: { parse_state: string; content: string } | null) {
+    const mq = { publish: jest.fn().mockResolvedValue(undefined) };
+    const doc = {
+      id: '7533717223832031232',
+      title: '待审核文档',
+      status: 2, // STATUS_PENDING_REVIEW
+      author_id: '1000000000000000001',
+      team_id: null,
+      is_public: false,
+      publish_time: null,
+    };
+    const documentRepo = {
+      findOne: jest.fn().mockResolvedValue({ ...doc }),
+      save: jest.fn().mockImplementation((d) => Promise.resolve(d)),
+    };
+    const contentModel = { findOne: jest.fn().mockResolvedValue(content) };
+    const operation = { record: jest.fn().mockResolvedValue(undefined) };
+    const snowflake = { generate: jest.fn().mockReturnValue('rid') };
+    const svc = new DocumentService(
+      documentRepo as never,
+      {
+        // settleReview 会先 findOne 出待审记录再 update
+        findOne: jest.fn().mockResolvedValue({ id: 'review-1', document_id: '7533717223832031232' }),
+        update: jest.fn().mockResolvedValue(undefined),
+        save: jest.fn().mockResolvedValue(undefined),
+        insert: jest.fn().mockResolvedValue(undefined),
+      } as never, // reviewRepo
+      contentModel as never,
+      {} as never, // fileService
+      {} as never, // rustfs
+      mq as never,
+      {} as never, // vectorIndex
+      {} as never, // docIndex
+      {} as never, // kg
+      { get: jest.fn().mockReturnValue(undefined) } as never,
+      {
+        getTagIdsByDocuments: jest.fn().mockResolvedValue(new Map()),
+        getTagNamesByDocument: jest.fn().mockResolvedValue([]),
+      } as never,
+      operation as never,
+      {} as never, // userRepo
+    );
+    // settleReview 用到 snowflake，这里不需要它真的跑，但方法可能引用；保持对象可用即可
+    void snowflake;
+    return { svc, mq, documentRepo };
+  }
+
+  const cases: Array<[string, { parse_state: string; content: string } | null]> = [
+    ['正文记录不存在', null],
+    ['parse_state=pending（在线文档没走文件解析）', { parse_state: 'pending', content: '' }],
+    ['parse_state=success 但正文是空串', { parse_state: 'success', content: '' }],
+    ['parse_state=success 但正文只有空白字符', { parse_state: 'success', content: '   \n\t ' }],
+    ['parse_state=failed（解析失败）', { parse_state: 'failed', content: '' }],
+  ];
+
+  for (const [name, content] of cases) {
+    it(`${name} → 拒绝审核并提示补正文`, async () => {
+      const { svc, mq } = makeApproveService(content);
+
+      await expect(svc.approve('7533717223832031232', {} as never, undefined)).rejects.toThrow(
+        /正文为空或未解析成功/,
+      );
+      // 关键：必须一条消息都不投递 —— 否则索引侧又会写出一个空文档快照
+      expect(mq.publish).not.toHaveBeenCalled();
+    });
+  }
+
+  it('parse_state=success 且有正文 → 正常通过并投递三条消息', async () => {
+    const { svc, mq } = makeApproveService({
+      parse_state: 'success',
+      content: '# 标题\n\n有正文的文档。',
+    });
+
+    await svc.approve('7533717223832031232', {} as never, undefined);
+
+    const keys = mq.publish.mock.calls.map((c) => c[0]);
+    expect(keys).toEqual(expect.arrayContaining(['rag', 'kg', 'document.index']));
+  });
+});

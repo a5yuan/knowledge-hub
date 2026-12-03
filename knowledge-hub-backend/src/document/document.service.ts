@@ -440,6 +440,28 @@ export class DocumentService {
         if (doc.status !== STATUS_PENDING_REVIEW) {
             throw new BadRequestException('仅待审核状态的文档可通过审核');
         }
+        /**
+         * 工单 35：空正文不得通过审核。
+         *
+         * 判据与两条索引管线**完全一致**（`pipeline.service.ts:48` /
+         * `kg-pipeline.service.ts:49`）：`parse_state === 'success'` 且正文非空。
+         * 否则会出现「审核通过 → 状态变已发布 → 管线跳过 → 检索与图谱永远查不到」，
+         * 而审核人以为自己发布成功了。
+         *
+         * 实测背景（2026-12-02 E2E 夹具）：4 篇空正文文档走完了 upload→publish→approve，
+         * 结果三套索引里一个分块、一个图谱节点都没有，只有一张 PG 状态。
+         *
+         * 注意：`parse_state='success'` 目前**只有文件解析路径**（`processParse`）会置。
+         * 在线创建/编辑的正文没有对应接口，所以在线文档必然停在 `pending` ——
+         * 这条守卫会如实挡住它们，这正是期望行为（没有正文的文档不该被发布）。
+         */
+        const content = await this.contentModel.findOne({ documentId: docId, deleted: false });
+        if (!content || content.parse_state !== 'success' || !content.content?.trim()) {
+            throw new BadRequestException(
+                `文档正文为空或未解析成功（parse_state=${content?.parse_state ?? 'not_found'}），` +
+                    `通过审核后会成为一条检索不到的空文档。请先上传/补全正文后再提交审核`,
+            );
+        }
         await this.settleReview(docId, 1, user, dto?.comment?.trim() || null);
         doc.status = STATUS_PUBLISHED;
         // 首审通过写入发布时间，复审（1→2→1）保留首次发布时间
