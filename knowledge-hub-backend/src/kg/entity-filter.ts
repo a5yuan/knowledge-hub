@@ -24,6 +24,27 @@ const QUANTITY_PHRASE =
  */
 const BARE_YEAR = /^\d{4}\s*年$/;
 
+/** 单价口径里的单位（费率中 `/` 两侧只可能出现这些） */
+const RATE_UNIT = '元|块|角|分|人|次|天|小时|分钟|月|年|台|套|项|份|件|张|页|字|千字';
+
+/**
+ * 计费单价：`30 元/次`、`50 元/人/天`。
+ *
+ * 制度文本里「加班餐补 30 元/次」「按 50 元/人/天报销」这类**费率口径**被整名抽成实体。
+ * `QUANTITY_PHRASE` 拦不住 —— 它以 `元` 打头却以 `/次` 结尾，不是「数字+量词」。
+ *
+ * 必须整名都是费率才拦，所以 `30 元/次的餐补` 这种带实质内容的放行。
+ */
+const RATE_PHRASE = new RegExp(`^\\d+(?:\\.\\d+)?\\s*(?:${RATE_UNIT})(?:\\s*/\\s*(?:${RATE_UNIT}))+$`);
+
+/**
+ * 倍数口径：`1.5 倍工资`、`2 倍工资`、`3 倍`。
+ *
+ * 加班工资条款「工作日加班按 1.5 倍工资计算」会把倍数抽成实体。
+ * `QUANTITY_PHRASE` 只认「数字+量词」结尾（`1.5 倍`），拦不住后面还带 `工资` 的写法。
+ */
+const MULTIPLE_PHRASE = /^\d+(?:\.\d+)?\s*倍(?:工资|薪酬|薪资|基数)?$/;
+
 /**
  * 该实体名是否应被丢弃。
  *
@@ -31,9 +52,15 @@ const BARE_YEAR = /^\d{4}\s*年$/;
  * - 百分比指标（`55%` / `40%`）—— 算不算实体需要产品判断，先放行
  * - 单字实体（`云` / `端` / `边`）—— 「云」在云计算语境下有意义，硬拦会误伤
  * - 带数字的专名（`3D岗位` / `5G`）
+ * - 数量/费率口径但后面还跟着实质内容（`1 家供应商` / `30 元/次的餐补`）
  */
 export function isNoisyEntityName(name: string): boolean {
   const n = (name ?? '').trim();
   if (!n) return true;
-  return QUANTITY_PHRASE.test(n) || BARE_YEAR.test(n);
+  return (
+    QUANTITY_PHRASE.test(n) ||
+    BARE_YEAR.test(n) ||
+    RATE_PHRASE.test(n) ||
+    MULTIPLE_PHRASE.test(n)
+  );
 }

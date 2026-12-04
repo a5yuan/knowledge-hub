@@ -52,3 +52,51 @@ describe('isNoisyEntityName（数量短语被当成实体）', () => {
     expect(isNoisyEntityName('30 个以上场景')).toBe(false);
   });
 });
+
+/**
+ * 第二组脏数据来自「加制度类抽取指引」之后（工单 26 §遗留）。
+ *
+ * 加了指引后制度文档实体数涨 2~8.5 倍，但模型顺带把**薪资条款的口径**也抽成实体：
+ * `30 元/次`（餐补标准）、`1.5 倍工资` / `2 倍工资` / `3 倍工资`（加班工资倍数）。
+ * 旧判据只认「数字+量词」结尾，这两种写法都漏了。
+ *
+ * 原则不变：**整名就是口径**才拦，后面还带实质内容的放行。
+ */
+describe('isNoisyEntityName（费率与倍数口径被当成实体）', () => {
+  it('拦住计费单价（元/次）', () => {
+    expect(isNoisyEntityName('30 元/次')).toBe(true);
+    expect(isNoisyEntityName('30元/次')).toBe(true);
+    expect(isNoisyEntityName('50 元/人/天')).toBe(true);
+    expect(isNoisyEntityName('50 元 / 人 / 天')).toBe(true);
+  });
+
+  it('拦住工资倍数', () => {
+    expect(isNoisyEntityName('1.5 倍工资')).toBe(true);
+    expect(isNoisyEntityName('2 倍工资')).toBe(true);
+    expect(isNoisyEntityName('3倍工资')).toBe(true);
+    expect(isNoisyEntityName('1.5 倍')).toBe(true);
+  });
+
+  it('口径后面跟实质内容的不拦', () => {
+    expect(isNoisyEntityName('30 元/次的餐补')).toBe(false);
+    expect(isNoisyEntityName('1.5 倍工资标准')).toBe(false);
+  });
+
+  it('不误伤制度文档里的真实体', () => {
+    for (const name of [
+      '加班餐补',
+      '直属主管',
+      '调休',
+      '每员工月度餐补上限',
+      '公开',
+      '内部',
+      '机密',
+      'IT 服务台',
+      'OA 系统',
+      '考勤与加班餐补制度',
+      '20:00',
+    ]) {
+      expect(isNoisyEntityName(name)).toBe(false);
+    }
+  });
+});
