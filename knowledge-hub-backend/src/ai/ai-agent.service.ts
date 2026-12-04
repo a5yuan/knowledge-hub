@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Response } from 'express';
-import { ChatOpenAI } from '@langchain/openai';
+import type { ChatOpenAI } from '@langchain/openai';
 import {
   AIMessage,
   HumanMessage,
@@ -11,7 +11,7 @@ import {
 import { tool } from '@langchain/core/tools';
 import { z } from 'zod';
 import { RagSearchService } from '../rag/rag-search.service';
-import { KgService, type KgEdgeRow, type KgEntityHit } from '../kg/kg.service';
+import { KgService } from '../kg/kg.service';
 import type { VisibilityScope } from '../es/visibility-scope';
 import { AiSessionService, AiSourceV2 as AiSource } from './ai-session.service';
 import { MemoryCacheService } from './memory-cache.service';
@@ -27,13 +27,11 @@ import { webSearch } from './tools/web-search';
 import { retrieveGraph } from './tools/retrieve-graph';
 import { createSourceRegistry } from './tools/source-registry';
 import { stripHeadingOrdinals } from './context-text';
-import { safeDomain } from './tools/utils';
 import { EXCERPT_LEN, KNOWLEDGE_CONTENT_SLICE } from './tools/constants';
 import type { ToolDeps } from './tools/types';
-import { buildToolDenial, TOOL_BUDGET_LIMITS } from './tool-denial';
-import { shouldAccumulateTurnText } from './answer-assembly';
 import {
   CitationStreamFilter,
+  filterCitedSources,
   findInvalidCitations,
   stripCitationMarkers,
 } from './citation';
@@ -42,139 +40,36 @@ import { shouldForceRetrieve } from './force-retrieve';
 import { CATALOG } from './ui/catalog';
 import { validateSurface, type Surface } from './ui/surface';
 import { buildKnowledgeSurface } from './ui/builders/knowledge';
-import { buildWebSurface } from './ui/builders/web';
 // buildGraphSurface / composeSurfaces 暂时不用：图谱走时间轴（data-graph）渲染，
 // 结果区不再重复画。两者保留在 ui/builders/ 里，供将来「多图谱对比」这类结果区编排使用。
+// 工程债 5.2：编排拆分 —— 提示词/意图常量、图谱预检、工具门控、模型装配、Agent 循环
+import {
+  INTENT_DIRECTIVES,
+  INTENT_LABELS,
+  SYSTEM_PROMPT,
+  FALLBACK_SUGGESTIONS,
+  VALID_GRADES,
+  VALID_INTENTS,
+  type AgentIntent,
+  type ChunkGrade,
+  type PlanResult,
+} from './agent-prompt';
+import {
+  EMPTY_GRAPH_PRE,
+  preSearchGraph,
+  prepareGraphContext,
+} from './graph-presearch';
+import { createToolGate, type ToolGate } from './tool-gate';
+import { AgentModelFactory } from './model-factory';
+import { AgentLoop } from './agent-loop';
+import type { AiStreamEvent } from './stream-events';
+
+// 事件类型与请求参数对外契约留在本文件（controller / 评测脚本从这里取），
+// 定义体搬到 stream-events.ts，避免 agent-loop 反向依赖 service 形成循环 import。
+export type { AiStreamEvent };
 
 /** 引用来源（工具登记时不含 index，finalSources 统一编号） */
 type AiSourceDraft = Omit<AiSource, 'index'>;
-
-/** v2 事件类型（单通道 data: JSON，type 内嵌；工单 10 新增 data-memory，12 号新增 data-graph） */
-export type AiStreamEvent =
-  | 'start'
-  | 'data-session'
-  | 'start-step'
-  | 'data-status'
-  | 'data-plan'
-  | 'data-memory'
-  /** 切题评估结果（四态逐条判定；降级时为 degraded=true 且 items 的 grade 为 null） */
-  | 'data-grade'
-  | 'data-retrieve'
-  | 'data-web-search'
-  | 'data-graph'
-  /**
-   * 工具门控/预算拒绝的结构化载荷（G3 4.4.3）。
-   * 含 `{tool, available:false, reason, budget_remaining, remediation, step}`；
-   * 拒绝的 ToolMessage 本就不进事件流，这条帧是「拦截真的发生了」的唯一直接证据。
-   */
-  | 'data-tool-denial'
-  /** 生成式 UI：surface 骨架（与 data-* 双写期并存，前端优先读 surface、回退旧分支） */
-  | 'data-surface'
-  | 'reasoning-start'
-  | 'reasoning-delta'
-  | 'reasoning-end'
-  | 'text-start'
-  | 'text-delta'
-  | 'text-end'
-  | 'data-sources'
-  /** 工单 31 P4：追问在 finish 之后单独下发，不占用户等待时间 */
-  | 'data-suggestions'
-  /** 工单 24 §s09：token 用量账单（仅 ENABLE_USAGE_CAPTURE=true 时下发；关闭时事件序列与改动前一致） */
-  | 'usage'
-  | 'finish'
-  | 'error';
-
-/** Agent 循环硬上限（防死循环兜底；主控为 11/12 号工单预算 4 工具各 1 次） */
-const MAX_ITERATIONS = 5;
-/**
- * 11/12 号工单：单轮工具调用预算（代码强制，不依赖 prompt 遵从）。
- * 数值来源统一在 tool-denial.ts 的 TOOL_BUDGET_LIMITS —— 拒绝载荷里的 budget_remaining
- * 与这里循环用的上限必须是同一份，否则「还剩几次」会和实际放行逻辑打架。
- */
-const MAX_TOOL_CALLS = TOOL_BUDGET_LIMITS.total;
-const MAX_REWRITE_CALLS = TOOL_BUDGET_LIMITS.rewrite;
-const MAX_WEB_CALLS = TOOL_BUDGET_LIMITS.web;
-const MAX_GRAPH_CALLS = TOOL_BUDGET_LIMITS.graph;
-
-/** 11 号工单：五类意图（阶段1 意图路由 Planner） */
-type AgentIntent =
-  'chitchat' | 'preference' | 'knowledge' | 'web' | 'knowledge_then_web';
-const VALID_INTENTS = new Set<string>([
-  'chitchat',
-  'preference',
-  'knowledge',
-  'web',
-  'knowledge_then_web',
-]);
-const INTENT_LABELS: Record<AgentIntent, string> = {
-  chitchat: '闲聊',
-  preference: '个人偏好',
-  knowledge: '知识库',
-  web: '联网',
-  knowledge_then_web: '知识库不足再联网',
-};
-/**
- * 11 号工单补丁（演示期实测缺陷修复）：把工具门控结果显式告知模型。
- *
- * 缺陷现象：intent=web 时前置管线跳过知识库预检索（intentAllowsKb=false），
- * 上下文里没有任何「知识库不足」的证据，而 SYSTEM_PROMPT 把 web_search 描述为
- * 「仅知识库不足时使用」——模型据此既不调用 web_search，又输出「知识库中未检索到
- * 相关信息」，同时违反「不得编造」与工具门控两条约束。实测 4/4 复现。
- *
- * 修法：按意图注入一段指令，明确本轮可用路径与"预检索为空属正常"，
- * 使门控（代码固定）与模型决策（自由）之间不再有信息落差。
- */
-const INTENT_DIRECTIVES: Record<AgentIntent, string> = {
-  chitchat:
-    '【本轮意图】闲聊寒暄类。无需调用任何工具，直接自然作答，不要提及检索或知识库。',
-  preference:
-    '【本轮意图】用户个人偏好类。无需调用检索工具，直接结合上下文中的记忆作答。',
-  knowledge:
-    '【本轮意图】知识库检索。本轮不可联网。已有【知识库检索资料】属预检索结果：足以回答则直接作答；为空或不足时必须调用 retrieve_knowledge，必要时用 rewrite_query 换词重检，仍无果则如实告知用户知识库暂无相关内容。',
-  web: '【本轮意图】联网搜索。本轮**不检索企业知识库**，因此没有任何【知识库检索资料】属于正常现象，严禁据此输出「知识库中未检索到相关信息」这类未经检索的结论。你必须调用 web_search 获取公网信息，并基于返回结果作答；若 web_search 返回 0 条或不可用，再如实告知用户公网信息缺失。',
-  knowledge_then_web:
-    '【本轮意图】先知识库、不足再联网。已有【知识库检索资料】属预检索结果：足以回答则直接作答；缺失或不足时先调用 retrieve_knowledge 补检，仍未覆盖的部分再调用 web_search 联网补充。',
-};
-/** 11 号工单：切题评估三态（none=无资料，由 overallGrade 派生） */
-type ChunkGrade = 'on_topic' | 'partial' | 'off_topic';
-const VALID_GRADES = new Set<string>(['on_topic', 'partial', 'off_topic']);
-/** 阶段1 意图路由输出 */
-interface PlanResult {
-  intent: AgentIntent;
-  rewrittenQuery: string;
-  suggestedTerms: string[];
-  needRetrieve: boolean;
-  isChitchat: boolean;
-}
-
-const SYSTEM_PROMPT = `你是企业智能知识库的 AI 问答助手，可用工具由本轮意图门控决定：
-1. retrieve_knowledge：检索企业知识库并自动做切题评估，返回评估结论（切题/部分相关/不切题/无结果）与全局编号的切题资料
-2. retrieve_graph：检索企业知识图谱中的实体关系子图（人/组织/术语等实体及关联），适合回答「实体之间的关系、谁审批、谁归属哪个流程」类问题，作为文档检索的补充（每轮最多 1 次）
-3. rewrite_query：改写检索词后重新检索（仅在评估不足时使用，每轮最多 1 次；是否改写、用什么词由你决定）
-4. web_search：搜索公网信息（仅知识库不足且允许联网时使用，每轮最多 1 次）
-工具调用预算：单轮最多 4 次工具调用，各类工具每轮 1 次，预算耗尽必须立即基于已有信息回答。
-要求：
-- 回答使用中文、markdown 格式，简洁准确
-- 只依据资料中实际给出的内容作答，每处依据句尾标 [n]（n 为资料全局编号，图谱关系同样有编号）
-- **编号必须落在本轮资料实际给出的范围内**：本轮给了几条资料，可用编号就只有 1 到该条数，超出范围的一律不要写；没有资料可引就不标编号。编造编号比不标更糟——用户点开会发现文不对题
-- 仅当本轮**实际检索过知识库**且确实没有相关信息时，才可告知用户「知识库中未检索到相关信息」，禁止用记忆或制度背景编造；本轮没有检索知识库时不得作此陈述（那会让用户误以为查过了）
-- 引用 Web 结果时在句末以 (来源: 域名) 标注
-- 工具不可用或无结果时如实告知，不要编造；若问题无需工具（闲聊、个人偏好），直接回答
-- 系统提示中的【本轮意图】段落是给你内部使用的路由指令：禁止在回答里复述或解释本轮意图、工具名、检索过程等内部信息（例如「本轮意图为联网搜索」「不检索企业知识库」「已调用 web_search」），直接输出面向用户的答案正文，不要解释你为什么这样回答
-上下文可能附带【用户长期记忆】【当前会话记忆】【早期对话摘要】【知识库检索资料】【知识图谱实体关系】等参考信息：
-- 检索资料已通过切题评估，可信优先使用并按全局编号标 [n]；资料不足时调 retrieve_knowledge，或用 rewrite_query 改写后再查
-- 图谱实体关系描述实体间的审批、归属、关联等事实，回答此类问题优先引用对应 [n]
-- 记忆与摘要仅作为回答的背景参考，不要向用户复述其内容`;
-
-/** suggestions 生成失败时的固定兜底池 */
-const FALLBACK_SUGGESTIONS = [
-  '知识库里还有哪些相关文档？',
-  '能总结一下要点吗？',
-  '这个问题在哪些文档中提到过？',
-  '有没有相关的操作流程？',
-  '请展开说明第 2 点',
-  '给一个实际示例',
-];
 
 /** 流式请求参数（controller 校验后的结构） */
 export interface AiChatStreamParams {
@@ -196,6 +91,8 @@ export interface AiChatStreamParams {
 @Injectable()
 export class AiAgentService {
   private readonly logger = new Logger(AiAgentService.name);
+  /** 模型装配（工程债 5.2：ChatOpenAI 的构造知识全部下沉到 model-factory.ts） */
+  private readonly models: AgentModelFactory;
 
   constructor(
     private readonly config: ConfigService,
@@ -205,7 +102,9 @@ export class AiAgentService {
     private readonly memoryCache: MemoryCacheService,
     private readonly mem0: Mem0Service,
     private readonly tracing: TracingService,
-  ) {}
+  ) {
+    this.models = new AgentModelFactory(this.config, this.tracing);
+  }
 
   /**
    * 流式对话入口（工单 13）：外层包一个 Langfuse trace（agent 类型），
@@ -270,170 +169,18 @@ export class AiAgentService {
 
       // 引用登记闭包（前置管线与工具共用，finalSources 统一编号）
       const sources: AiSourceDraft[] = [];
-      // 本轮最终界面蓝图：前置检索与工具路径都可能产出，以最后一次通过校验的为准，
-      // 收尾时随消息落库（回放靠它还原卡片，见 docs/engineering/genui-surface.md §5.2）
-      let surfaceToPersist: Surface | null = null;
 
-      // 3. 阶段1 意图路由 Planner（11 号工单：五类意图 + 建议检索词 + 工具门控；降级默认挂知识库）
-      this.emit(res, 'data-status', { stage: 'plan', text: '识别意图...' });
-      const plan = await this.planIntent(params.content, history);
-      this.emit(res, 'data-plan', {
-        intent: plan.intent,
-        suggestedTerms: plan.suggestedTerms,
+      // 3~4. 意图路由 + 前置检索（知识库 / 图谱 / 记忆）与对应事件下发
+      const pre = await this.runPreRetrieval(res, {
+        userId,
+        sessionId,
+        params,
+        scope,
+        history,
+        sources,
       });
-      const intentLabel = INTENT_LABELS[plan.intent];
-      const focus =
-        plan.suggestedTerms.length > 0
-          ? plan.suggestedTerms.join(' ')
-          : plan.rewrittenQuery !== params.content
-            ? plan.rewrittenQuery
-            : '';
-      this.emit(res, 'data-status', {
-        stage: 'plan',
-        text: focus
-          ? `意图：${intentLabel} · 聚焦查询：${focus}`
-          : `意图：${intentLabel}`,
-      });
-
-      // 4. 并行检索：KB RAG（意图挂知识库 且 needRetrieve 且非寒暄，用改写后 query）+ Mem0（始终，用原问题）
-      const intentAllowsKb =
-        plan.intent === 'knowledge' || plan.intent === 'knowledge_then_web';
-      const shouldRetrieveKb =
-        intentAllowsKb && plan.needRetrieve && !plan.isChitchat;
-      // 门控打点：调「为什么没检索/没查图谱」时先看这行
-      this.logger.log(
-        `门控 intent=${plan.intent} needRetrieve=${plan.needRetrieve} isChitchat=${plan.isChitchat} 预检索=${shouldRetrieveKb} terms=[${plan.suggestedTerms.join(', ')}]`,
-      );
-      if (this.mem0.available)
-        this.emit(res, 'data-status', {
-          stage: 'memory',
-          text: '回忆相关记忆...',
-        });
-      const [kbHit, memHits] = await Promise.all([
-        shouldRetrieveKb
-          ? this.pipelineKbSearch(
-              res,
-              plan.rewrittenQuery,
-              params.content,
-              sources,
-              scope,
-            )
-          : Promise.resolve({ items: [], text: '' }),
-        this.mem0.search(params.content, userId, sessionId),
-      ]);
-
-      /**
-       * 图谱预检（12 号工单 `retrieve_graph` 的前置补充）。
-       *
-       * **为什么由代码代查而不是靠模型调工具**：预检索一旦命中，模型手里已有整段原文，
-       * 实测 3/3 个关系型提问都不会再主动调 `retrieve_graph` —— 免费资料到手后
-       * 没人会额外花一次工具调用。
-       *
-       * **为什么串行在知识库检索之后**：要拿 `kbHit` 的 documentId 限定子图范围
-       * （方案 C，见 preSearchGraph 注释）。代价是本地 Neo4j 一次查询（几十毫秒），
-       * 换来的是零短词噪音 —— 按实体名全库搜「生产」会命中安全生产/智能生产/生产制造。
-       *
-       * **为什么条件不绑 `needRetrieve`**：它回答的是「要不要查知识库」，而实测
-       * planner 对「高炉炼铁涉及哪些技术」判 needRetrieve=false（以为凭通用知识就能答），
-       * 会让知识库和图谱双双被跳过 —— 可图谱里明明有「高炉」。图谱查询便宜，
-       * 且后面还有「≥2 实体 + ≥1 关系」门槛过滤噪音。
-       */
-      const kgPre =
-        intentAllowsKb && !plan.isChitchat
-          ? await this.preSearchGraph(
-              kbHit.items.map((it) => it.documentId),
-              plan.suggestedTerms,
-              plan.rewrittenQuery,
-              scope,
-            )
-          : { entities: [] as KgEntityHit[], edges: [] as KgEdgeRow[] };
-      // ── 图谱预检结果映射（与 tools/retrieve-graph.ts 的映射保持一致）──
-      const kgEntities = kgPre.entities.map((e) => ({
-        name: e.name,
-        type: e.type,
-        ...(e.description ? { description: e.description } : {}),
-      }));
-      const kgRelations = kgPre.edges.map((e) => ({
-        source: e.sourceName,
-        relation: e.relation,
-        target: e.targetName,
-      }));
-      // 只有「有意义的子图」才并入：零散单实体 / 无关系对回答没帮助，只会让卡片变噪音
-      const kgMeaningful = kgEntities.length >= 2 && kgRelations.length >= 1;
-      // 预检结果打点：触发率调优全靠这行日志（生产可降级 debug）
-      this.logger.log(
-        `图谱预检 q="${plan.rewrittenQuery}" 实体=${kgEntities.length} 关系=${kgRelations.length} 并入=${kgMeaningful}`,
-      );
-      /**
-       * 注入上下文的关系文本：让模型真的用上图谱，而不是只在界面上画一下。
-       *
-       * **每条关系必须登记来源并带 [n]**：SYSTEM_PROMPT 承诺「图谱关系同样有编号」
-       * 「回答此类问题优先引用对应 [n]」。若这里只拼纯文本，模型会照着承诺去编不存在的
-       * 编号 —— 实测「本轮来源 1 条却写出 [2][3]」，被 `CitationStreamFilter` 全部吞掉，
-       * 正文引用全空。登记格式与 `tools/retrieve-graph.ts` 保持一致（ref 用三元组做去重键），
-       * 两条路径对模型呈现的资料形态必须相同。
-       */
-      const graphLines: string[] = [];
-      if (kgMeaningful) {
-        for (const r of kgRelations.slice(0, 10)) {
-          const src = kgEntities.find((e) => e.name === r.source);
-          const tgt = kgEntities.find((e) => e.name === r.target);
-          const n = this.registerSource(sources, {
-            kind: 'graph',
-            title: `${r.source} —${r.relation}→ ${r.target}`,
-            ref: `graph:${r.source}->${r.relation}->${r.target}`,
-            excerpt:
-              (src?.description ?? tgt?.description ?? '').slice(0, EXCERPT_LEN) ||
-              undefined,
-            heading: null,
-          });
-          graphLines.push(
-            `[${n}] 图谱关系：${r.source}（${src?.type ?? 'unknown'}）—${r.relation}→ ${r.target}（${tgt?.type ?? 'unknown'}）`,
-          );
-        }
-      }
-      const graphText = graphLines.length
-        ? `【知识图谱关联】\n${graphLines.join('\n')}`
-        : '';
-
-      if (kbHit.items.length > 0) {
-        this.emit(res, 'data-retrieve', {
-          query: plan.rewrittenQuery,
-          items: kbHit.items,
-        });
-      }
-
-      /**
-       * 图谱走**时间轴**（data-graph），不走结果区 surface。
-       *
-       * 时间轴的图谱项本身就是完整展示（可折叠：mini 力导图 + 关系三元组列表），
-       * 再往结果区放一份 graphMini 就是同一张图画两遍。`graphMini` 组件保留在
-       * catalog 里备用（例如将来要做「多图谱对比」这类结果区编排）。
-       */
-      if (kgMeaningful) {
-        this.emit(res, 'data-graph', {
-          query: plan.rewrittenQuery,
-          entities: kgEntities,
-          relations: kgRelations,
-        });
-      }
-
-      /**
-       * 生成式 UI 切片：前置检索命中是**最常走的路径**，必须与工具路径一样下发界面蓝图，
-       * 否则用户看到的卡片只在「工具调用」分支出现，而绝大多数提问在那之前就已命中。
-       */
-      if (kbHit.items.length > 0) {
-        surfaceToPersist =
-          this.emitSurface(
-            res,
-            buildKnowledgeSurface({ query: plan.rewrittenQuery, items: kbHit.items }),
-          ) ?? surfaceToPersist;
-      }
-      if (memHits.length > 0) {
-        this.emit(res, 'data-memory', {
-          memories: memHits.map((m) => ({ layer: m.layer, text: m.text })),
-        });
-      }
+      const { plan, kbHit, memHits, intentAllowsKb, graphText } = pre;
+      let surfaceToPersist: Surface | null = pre.surface;
 
       // 5. 工具（11 号工单：retrieve_knowledge 检索+评估捆绑 / rewrite_query 环内改写 / web_search；12 号：retrieve_graph 图谱补充检索；意图门控 + 预算计数）
       const retrieveTool = this.makeRetrieveTool(
@@ -446,72 +193,24 @@ export class AiAgentService {
       const webTool = this.makeWebTool(res, sources);
       const graphTool = this.makeGraphTool(res, sources, scope);
       const allTools = [retrieveTool, rewriteTool, webTool, graphTool];
-      const intentToolNames = new Set<string>(this.toolsForIntent(plan.intent));
-      const budget = { total: 0, rewrite: 0, web: 0, graph: 0 };
-      const allowed = (name: string): boolean => {
-        if (!intentToolNames.has(name)) return false;
-        if (budget.total >= MAX_TOOL_CALLS) return false;
-        if (name === 'rewrite_query' && budget.rewrite >= MAX_REWRITE_CALLS)
-          return false;
-        if (name === 'web_search' && budget.web >= MAX_WEB_CALLS) return false;
-        if (name === 'retrieve_graph' && budget.graph >= MAX_GRAPH_CALLS)
-          return false;
-        return true;
-      };
-
       /**
-       * 工单 24 P0 兜底 —— 「判对了却不检索」。
-       *
-       * 现象（s04 实测 5/50）：意图判成 knowledge、预检索返回 0 条，
-       * 模型一次工具都不调，直接用参数记忆答内部制度问题，答案里也没有任何引用。
-       *
-       * 处理：由代码代调一次 `retrieve_knowledge`，把结果（**包括「0 条命中」这个事实**）
-       * 拼进【知识库检索资料】。检索为空时，模型至少拿到"确实查过且没有"的依据，
-       * 会答「库内没有相关规定」而不是照着通用常识编一套流程。
-       *
-       * 为什么不用 `tool_choice` 强制首轮调用（更优雅的做法）：qwen-plus 支持，
-       * 但 DeepSeek 的 thinking 模式对 required/指定函数直接返回 400（2026-10-21 实测）。
-       * 兜底逻辑不能依赖供应商特性 —— 主回答模型一换，整轮对话就失败。
-       *
-       * 开关：`FORCE_RETRIEVE_ON_EMPTY=false` 可关闭（默认开）。代调计入工具预算。
+       * 工具门控与预算（工程债 5.2 抽到 `tool-gate.ts`）。
+       * 判定顺序（意图 → 总预算 → 单工具预算）与 `buildToolDenial` 的拒绝三态严格对应，
+       * 改顺序会让拒绝载荷里的 reason 失真 —— 那条注释跟着实现一起搬走了。
        */
-      let forcedRetrieveText = '';
-      const forceRetrieve = shouldForceRetrieve({
-        enabled: process.env.FORCE_RETRIEVE_ON_EMPTY !== 'false',
-        intentAllowsKb,
-        needRetrieve: plan.needRetrieve,
-        isChitchat: plan.isChitchat,
-        kbItemCount: kbHit.items.length,
-      });
-      if (forceRetrieve) {
-        try {
-          // 让前端和评测都看得见「这次检索是代码补的」—— 否则它只存在于日志里，
-          // 评测会误判成「本轮没检索」（s03 的行为一致率就是这么掉下来的）
-          this.emit(res, 'data-status', {
-            stage: 'retrieve',
-            text: '预检索为空，补充检索...',
-            forced: true,
-          });
-          const forced = await retrieveKnowledge(
-            { query: this.buildForceQuery(plan, params.content) },
-            { question: params.content, scope },
-            this.toolDeps(res, sources),
-          );
-          budget.total += 1;
-          forcedRetrieveText = forced.content;
-          this.logger.log(
-            `预检索为空 → 代调 retrieve_knowledge 一次 grade=${forced.grade} items=${forced.items?.length ?? 0}`,
-          );
-        } catch (err) {
-          this.logger.warn(
-            `代调 retrieve_knowledge 失败（不影响主链路）：${err instanceof Error ? err.message : String(err)}`,
-          );
-        }
-      }
+      const gate = createToolGate(
+        new Set<string>(this.toolsForIntent(plan.intent)),
+      );
+
+      // 5b. 工单 24 P0 兜底：「判对了却不检索」时由代码代调一次检索
+      const forcedRetrieveText = await this.maybeForceRetrieve(
+        res,
+        { params, scope, plan, kbHit, intentAllowsKb, sources, gate },
+      );
 
       // 6. 手写 tool-calling 循环（v2 事件）；每轮按意图门控 + 剩余预算动态绑定工具（11 号工单）
       const baseModel = this.buildModel(params);
-      const chatModelName = this.resolveChatModelName(params);
+      const chatModelName = this.models.resolveChatModelName(params);
       const messages: Array<
         SystemMessage | HumanMessage | AIMessage | ToolMessage
       > = [
@@ -519,7 +218,9 @@ export class AiAgentService {
           this.buildSystemContext(
             memHits,
             summary,
-            [kbHit.text || forcedRetrieveText, graphText].filter(Boolean).join('\n\n'),
+            [kbHit.text || forcedRetrieveText, graphText]
+              .filter(Boolean)
+              .join('\n\n'),
             plan.intent,
           ),
         ),
@@ -539,342 +240,38 @@ export class AiAgentService {
         new HumanMessage(params.content),
       ];
 
-      let answer = '';
-      let textSeq = 0;
-      let reasoningSeq = 0;
       /**
-       * 工单 24 P0：流式引用过滤。越界编号在**下发前**就丢掉，
-       * 而不是等生成完再改（那时用户已经看到了 `[3]`）。
-       * 合法上限实时读 `sources.length` —— 工具调用会不断登记新来源。
-       */
-      const citeFilter = new CitationStreamFilter(() => sources.length);
-      /**
-       * 工单 22：纯拒绝轮的「下一轮强制无工具」开关。
+       * 手写 tool-calling 循环（工程债 5.2 抽到 `agent-loop.ts`）。
        *
-       * 工具常驻后，模型可能发出一批**全部被门控拒绝**的调用。那种轮次里模型没产出任何文本，
-       * 拒绝理由刚 push 进 messages 却没人消费 —— 若直接跳出循环，`answer` 为空，
-       * 用户会看到「（本次回答未生成内容）」。所以不 break，而是让下一轮不绑工具：
-       * 模型先读到拒绝理由，再基于已有信息生成答案。
+       * 循环内的状态（answer / 序号 / 是否强制无工具 / surface）全部收在 AgentLoop 实例里，
+       * 本方法只负责装配依赖与消费结果。行为与原内联实现逐行一致：
+       * 单步流式 → 收集 tool_calls → 门控/预算 → 执行 → 回填 ToolMessage → 决定是否 break。
        */
-      let denyToolsNextRound = false;
-
-      for (let step = 1; step <= MAX_ITERATIONS && !aborted; step++) {
-        this.emit(res, 'start-step', { step });
-        // 工单 22：工具常驻（不再按 allowed() 裁剪），只在纯拒绝轮的下一轮强制空集
-        const runtimeTools = denyToolsNextRound ? [] : allTools;
-        denyToolsNextRound = false;
-        const stream = await (
-          runtimeTools.length > 0
-            ? baseModel.bindTools(runtimeTools)
-            : baseModel
-        ).stream(messages);
-        let content = '';
-        let textOpened = false;
-        let reasoningOpened = false;
-        /** 本步的 usage（OpenAI 流式协议把它放在最后一帧，choices 为空的那个 chunk） */
-        let stepUsage:
-          | { input_tokens?: number; output_tokens?: number }
-          | undefined;
-        const toolCalls = new Map<
-          number,
-          { id: string; name: string; args: string }
-        >();
-
-        for await (const chunk of stream) {
-          if (aborted) break;
-          // 工单 24 §s09：usage 帧只在最后一帧出现且 content 为空，不能靠 content 判断
-          if (this.tracing.usageEnabled) {
-            const um = (
-              chunk as {
-                usage_metadata?: { input_tokens?: number; output_tokens?: number };
-              }
-            ).usage_metadata;
-            if (um) stepUsage = um;
-          }
-          // reasoning 思考流（qwen thinking：reasoning_content 在 additional_kwargs 或顶层）
-          const reasoning = this.extractReasoning(chunk);
-          if (reasoning) {
-            if (!reasoningOpened) {
-              reasoningSeq += 1;
-              this.emit(res, 'reasoning-start', {
-                id: `reasoning_${reasoningSeq}`,
-              });
-              reasoningOpened = true;
-            }
-            this.emit(res, 'reasoning-delta', {
-              id: `reasoning_${reasoningSeq}`,
-              delta: reasoning,
-            });
-          }
-          const delta = typeof chunk.content === 'string' ? chunk.content : '';
-          if (delta) {
-            const safe = citeFilter.push(delta);
-            if (safe) {
-              if (!textOpened) {
-                textSeq += 1;
-                this.emit(res, 'text-start', { id: `text_${textSeq}` });
-                textOpened = true;
-              }
-              content += safe;
-              this.emit(res, 'text-delta', { id: `text_${textSeq}`, delta: safe });
-            }
-          }
-          for (const tc of chunk.tool_call_chunks ?? []) {
-            const cur = toolCalls.get(tc.index ?? 0) ?? {
-              id: '',
-              name: '',
-              args: '',
-            };
-            cur.id = tc.id ?? cur.id;
-            cur.name = tc.name ?? cur.name;
-            cur.args += tc.args ?? '';
-            toolCalls.set(tc.index ?? 0, cur);
-          }
-        }
-        // 流结束：把过滤器残留的尾部吐出去，否则末字若是个孤立的 `[` 会被吞掉
-        const citeTail = citeFilter.flush();
-        if (citeTail) {
-          if (!textOpened) {
-            textSeq += 1;
-            this.emit(res, 'text-start', { id: `text_${textSeq}` });
-            textOpened = true;
-          }
-          content += citeTail;
-          this.emit(res, 'text-delta', { id: `text_${textSeq}`, delta: citeTail });
-        }
-        if (reasoningOpened)
-          this.emit(res, 'reasoning-end', { id: `reasoning_${reasoningSeq}` });
-        if (textOpened) this.emit(res, 'text-end', { id: `text_${textSeq}` });
-        /**
-         * 工单 4.6：**不能在这里无条件累积** —— 此时还不知道本步 tool_call 会不会被拒。
-         * 累积推迟到本步末尾（拿到 `deniedCount` 之后），纯拒绝轮的旁白不进 answer。
-         * 事件流里的 text-delta 已照常发出（前端已渲染，不回溯撤销）。
-         */
-        // 每步单独记一条：Agent 循环一轮里有工具调用时会产生多步，合并会丢掉「多轮检索贵在哪」
-        if (stepUsage) {
-          this.tracing.recordUsage('answer', {
-            model: chatModelName,
-            input: stepUsage.input_tokens,
-            output: stepUsage.output_tokens,
-          });
-        }
-
-        // 无工具调用 → 最终回答，结束循环
-        if (toolCalls.size === 0) {
-          answer += content;
-          messages.push(new AIMessage(content));
-          break;
-        }
-
-        // 有工具调用：回填 AIMessage(tool_calls) 并逐个执行
-        const aiWithTools = new AIMessage({
-          content: content || '',
-          tool_calls: [...toolCalls.values()].map((tc) => ({
-            id: tc.id || `call_${tc.name}`,
-            name: tc.name,
-            args: this.safeParseArgs(tc.args),
-          })),
-        });
-        messages.push(aiWithTools);
-
-        let deniedCount = 0;
-        for (const tc of aiWithTools.tool_calls ?? []) {
-          if (aborted) break;
-          const rawQuery = (tc.args as Record<string, unknown>)?.query;
-          const query = typeof rawQuery === 'string' ? rawQuery : '';
-          const name = tc.name;
-
-          // 预算/门控拦截（11 号工单：代码强制；仍回 ToolMessage 保证 tool_calls 配对）
-          if (!allowed(name)) {
-            deniedCount += 1;
-            // 工单 22：拒绝原因结构化 —— 区分「本轮不该用」（intent_gate）与
-            // 「这次用完了」（budget_total / budget_per_tool），两者对模型的启示不同
-            const denial = buildToolDenial(name, intentToolNames, budget);
-            /**
-             * G3 4.4.3：把拒绝**下发到事件流**。
-             *
-             * 24R §六 与 s11 的记录一直写着「能观测到的只有成功执行的工具，拒绝只存在于
-             * Langfuse 的 ToolMessage 里，所以『第 5 次被拦』只能间接推断」。结果是「预算拦截」
-             * 这条能力**从未被真正验证过**（三次跑出三种结果）。
-             * 现在拒绝载荷（reason / budget_remaining / remediation）直接进 SSE，
-             * 评测可以断言「真的拒绝了什么、还剩多少」。
-             * 前端 `src/api/ai.ts` 的 switch 有 default 分支，未知事件类型直接忽略（已核）。
-             */
-            this.emit(res, 'data-tool-denial', { ...denial, step });
-            messages.push(
-              new ToolMessage({
-                tool_call_id: tc.id ?? `call_${name}`,
-                content: `工具 ${name} 本轮不可用（${denial.remediation}）。请立即基于已有信息回答。`,
-                // ToolMessage.content 必须是字符串，结构化部分挂 kwargs：
-                // 不进 prompt，供 Langfuse（工单 13）与评测断言读取
-                additional_kwargs: { tool_denial: denial },
-              }),
-            );
-            continue;
-          }
-          budget.total += 1;
-          if (name === 'rewrite_query') budget.rewrite += 1;
-          if (name === 'web_search') budget.web += 1;
-          if (name === 'retrieve_graph') budget.graph += 1;
-
-          if (name === 'retrieve_knowledge') {
-            this.emit(res, 'data-status', {
-              stage: 'retrieve',
-              text: '正在检索知识库...',
-            });
-          } else if (name === 'web_search') {
-            this.emit(res, 'data-status', {
-              stage: 'web',
-              text: '正在搜索网页...',
-            });
-          } else if (name === 'retrieve_graph') {
-            this.emit(res, 'data-status', {
-              stage: 'graph',
-              text: '正在检索知识图谱...',
-            });
-          }
-          try {
-            // 按具体工具分支调用（四工具 schema 不同，避免联合类型 invoke 签名不兼容）
-            type ToolOut = {
-              summary: string;
-              content: string;
-              items?: Array<{
-                documentId: string;
-                documentTitle: string;
-                excerpt: string;
-              }>;
-              results?: Array<{ title: string; url: string }>;
-              entities?: Array<{
-                name: string;
-                type: string;
-                description?: string;
-              }>;
-              relations?: Array<{
-                source: string;
-                relation: string;
-                target: string;
-              }>;
-              /** 12 号：图谱服务降级时置位，外层跳过 data-graph 下发 */
-              degraded?: boolean;
-            };
-            /* eslint-disable @typescript-eslint/no-unnecessary-type-assertion -- tsc 需要入参断言：StructuredToolCallInput 不接受 Record<string, any> */
-            let out: ToolOut;
-            // 工单 13：工具调用挂回调，生成 tool 观察（输入输出可追溯）
-            if (name === 'retrieve_knowledge') {
-              out = (await retrieveTool.invoke(tc.args as { query: string }, {
-                callbacks,
-              })) as ToolOut;
-            } else if (name === 'rewrite_query') {
-              out = (await rewriteTool.invoke(
-                tc.args as { reason: string; terms: string[] },
-                { callbacks },
-              )) as ToolOut;
-            } else if (name === 'web_search') {
-              out = (await webTool.invoke(tc.args as { query: string }, {
-                callbacks,
-              })) as ToolOut;
-            } else if (name === 'retrieve_graph') {
-              out = (await graphTool.invoke(tc.args as { query: string }, {
-                callbacks,
-              })) as ToolOut;
-            } else {
-              out = {
-                summary: '工具不可用',
-                content: `工具 ${name} 不可用，请基于已有信息回答。`,
-              };
-            }
-            /* eslint-enable @typescript-eslint/no-unnecessary-type-assertion */
-            if (name === 'retrieve_knowledge') {
-              // 过程展示用：同一文档多 chunk 去重，避免内联列表重复标题（仅展示切题子集）
-              const seenDoc = new Set<string>();
-              const items = (out.items ?? []).filter((it) => {
-                if (seenDoc.has(it.documentId)) return false;
-                seenDoc.add(it.documentId);
-                return true;
-              });
-              this.emit(res, 'data-retrieve', { query, items });
-              // 生成式 UI 切片：同一份数据额外下发一份界面蓝图。
-              // 双写期前端优先读 surface，旧事件保留给未迁移的消费方（AiProcessTimeline）。
-              surfaceToPersist =
-                this.emitSurface(res, buildKnowledgeSurface({ query, items })) ??
-                surfaceToPersist;
-            } else if (name === 'web_search') {
-              const results = out.results ?? [];
-              this.emit(res, 'data-web-search', {
-                query,
-                results,
-              });
-              // 三种「主结果形态」互斥（知识库 / 联网 / 图谱），后到的覆盖先到的 —
-              // 与前端 onSurface 的「一轮只展示最后一份蓝图」语义一致。
-              // memory / sources 不接 surface：它们在本轮**最后**才下发，接了必然覆盖掉
-              // 主结果卡片（用户会看到卡片刚出现就被来源列表替换），而它们各自的
-              // 专用 UI（时间线记忆卡 / 正文下方引用块）已经稳定，没必要搬进 surface。
-              surfaceToPersist =
-                this.emitSurface(res, buildWebSurface({ query, results })) ?? surfaceToPersist;
-            } else if (name === 'retrieve_graph') {
-              // 降级（服务不可用）不下发事件，前端时间线不出现图谱卡
-              if (!out.degraded) {
-                // 只走时间轴（data-graph），不进结果区 surface —— 同一张图不画两遍
-                this.emit(res, 'data-graph', {
-                  query,
-                  entities: out.entities ?? [],
-                  relations: out.relations ?? [],
-                });
-              }
-            }
-            messages.push(
-              new ToolMessage({
-                tool_call_id: tc.id ?? `call_${name}`,
-                content: out.content,
-              }),
-            );
-          } catch (err) {
-            this.logger.warn(
-              `工具 ${name} 执行异常: ${err instanceof Error ? err.message : err}`,
-            );
-            const msg = `工具 ${name} 执行失败，请基于已有信息回答并向用户说明。`;
-            if (name === 'retrieve_knowledge') {
-              this.emit(res, 'data-retrieve', { query, items: [] });
-            } else if (name === 'web_search') {
-              this.emit(res, 'data-web-search', { query, results: [] });
-            } else if (name === 'retrieve_graph') {
-              this.emit(res, 'data-graph', {
-                query,
-                entities: [],
-                relations: [],
-              });
-            }
-            messages.push(
-              new ToolMessage({
-                tool_call_id: tc.id ?? `call_${name}`,
-                content: msg,
-              }),
-            );
-          }
-        }
-        // 本轮工具调用全部被意图门控/预算拦截 → 下一轮不绑工具，强制基于已有信息生成
-        // （工单 22：原实现是 break，但那样刚 push 的拒绝 ToolMessage 不会再有模型调用去消费，
-        //   该轮 content 为空时会触发「本次回答未生成内容」兜底）
-        const callCount = aiWithTools.tool_calls?.length ?? 0;
-        const pureRejection = callCount > 0 && deniedCount === callCount;
-        if (pureRejection) {
-          denyToolsNextRound = true;
-        }
-        /**
-         * 工单 4.6：本步文本是否并入 answer。
-         *
-         * 纯拒绝轮里模型的 content 是「我将检索…」这类**打算做什么**的旁白 ——
-         * 这一轮没有任何资料进来，把它拼进最终答案只会让回答开头挂一句没头没尾的话。
-         * 判据与上面置 `denyToolsNextRound` 的完全同源（同一处 `pureRejection`），
-         * 不另造一套定义。边界：
-         * - 只影响 `answer`（落库 / 用户最终看到的答案）；已发出的 text-delta 不撤回
-         * - 最终回答轮（无 tool_call）在上方已累积并 break，走不到这里
-         * - 部分被拒 / 全部成功的轮次照常累积（模型确实拿到了资料、文本是真回答的一部分）
-         */
-        if (shouldAccumulateTurnText(callCount, deniedCount)) {
-          answer += content;
-        }
-      }
+      const loop = new AgentLoop({
+        emit: (type, data) => this.emit(res, type, data),
+        emitSurface: (surface) => this.emitSurface(res, surface),
+        baseModel,
+        chatModelName,
+        messages,
+        tools: {
+          all: allTools,
+          retrieve: retrieveTool,
+          rewrite: rewriteTool,
+          web: webTool,
+          graph: graphTool,
+        },
+        gate,
+        sources,
+        callbacks,
+        logger: this.logger,
+        tracing: this.tracing,
+        isAborted: () => aborted,
+        initialSurface: surfaceToPersist,
+      });
+      const loopResult = await loop.run();
+      const answer = loopResult.answer;
+      surfaceToPersist = loopResult.surfaceToPersist;
+      const citeFilter = loopResult.citeFilter;
 
       if (aborted) {
         this.logger.log(
@@ -882,94 +279,21 @@ export class AiAgentService {
         );
       }
 
-      // 5. 引用过滤（11 号工单阶段6：只下发被 [n] 引用的来源；无标记回退全量）→ data-sources
-      const finalSources = this.filterCitedSources(answer, sources);
-      this.emit(res, 'data-sources', { sources: finalSources });
-      // 工单 24 P0：越界引用编号（引了 [n] 但本轮没有第 n 条来源）—— 只报不改正文
-      const invalidCitations = findInvalidCitations(answer, sources.length);
-      if (invalidCitations.length > 0) {
-        this.logger.warn(
-          `答案含越界引用编号 [${invalidCitations.join('],[')}]，本轮来源共 ${sources.length} 条`,
-        );
-      }
-      if (citeFilter.droppedCount > 0) {
-        this.logger.warn(
-          `流式过滤丢掉了 ${citeFilter.droppedCount} 个越界引用编号 [${citeFilter.droppedList.join(',')}]（本轮来源 ${sources.length} 条）`,
-        );
-      }
-
-      /**
-       * 6. 推荐追问**移出关键路径**（工单 31 P4）。
-       *
-       * 实测：正文 6.5s 结束，`finish` 却在 14.5s —— 中间 8 秒全在等追问生成，
-       * 用户看着「答完了但没结束」的转圈。追问是锦上添花，没理由让它挡住收尾。
-       * 现在 finish 先发（suggestions 为空数组），落库后单独发 `data-suggestions`。
-       */
-      // 工单 24 §s09：把本轮各环节 token 用量下发给客户端汇总。
-      // 只在采集开关打开时下发 —— 关闭时事件序列与改动前逐字节一致（验收标准 #7）。
-      // 注意：Mem0 事实抽取是 `void ingestMem0()` 在响应结束后异步跑的，不在这份账单里。
-      if (this.tracing.usageEnabled) {
-        this.emit(res, 'usage', { entries: this.tracing.usageSnapshot() });
-      }
-      // 工单 13：附带 traceId（tracing 未启用时为 undefined，JSON 序列化时自动省略），供评测/前端关联
-      this.emit(res, 'finish', {
-        messageId,
-        // 追问稍后经 data-suggestions 单独下发，见上方注释
-        suggestions: [] as string[],
-        traceId: trace.traceId(),
-        // 工单 24 P0：越界编号随 finish 下发，前端/评测可直接统计（无越界时为空数组，省略）
-        ...(invalidCitations.length > 0 ? { invalidCitations } : {}),
-        // 被流式过滤器丢掉的越界编号数 —— 这才是「模型想编造几次」的真实计数
-        ...(citeFilter.droppedCount > 0 ? { droppedCitations: citeFilter.droppedCount } : {}),
-      });
-
-      // 7. 持久化 assistant 消息（断连时也落库已生成部分）+ 记忆管线收尾（图3 第5/6步）
-      const finalAnswer = answer || '（本次回答未生成内容）';
-      // 工单 13：登记 trace 最终输出（回答正文 + 引用条数）
-      trace.finish({ answer: finalAnswer, sources: finalSources.length });
-      await this.sessions.appendMessage(
-        sessionId,
+      // 7. 收尾：引用过滤 → data-sources → finish → 落库 → 记忆收尾 → 追问
+      await this.finishTurn(res, {
         userId,
-        'assistant',
-        finalAnswer,
-        finalSources,
+        sessionId,
+        params,
+        trace,
+        messageId,
+        answer,
+        sources,
         surfaceToPersist,
-      );
-      const evicted = await this.memoryCache.writeBack(userId, sessionId, {
-        role: 'assistant',
-        content: finalAnswer,
+        citeFilter,
+        userEvicted,
+        aborted,
+        messages,
       });
-      // 异步任务不阻塞响应：溢出增量摘要 + Mem0 事实分类写入（内部全降级）
-      void this.memoryCache.summarizeOverflow(userId, sessionId, [
-        ...userEvicted,
-        ...evicted,
-      ]);
-      void this.ingestMem0(userId, sessionId, params.content, finalAnswer);
-      this.logger.log(
-        `AI 对话完成 userId=${userId} session=${sessionId} answerLen=${answer.length} sources=${finalSources.length}`,
-      );
-
-      /**
-       * 追问在**落库之后**生成：此时用户已经收到 finish，等待发生在后台。
-       * 断连（aborted）时跳过 —— 别为已经关掉的页面花一次模型调用。
-       */
-      if (!aborted) {
-        // 工单 32 追加段：追问的用量晚于首份账单（上面 usage 帧已序列化发出），
-        // 只补发新增条目，`partial: true` 让消费方区分「首份账单」与「补充账单」。
-        // 不能把首份 usage 挪到这里 —— 那等于把账单推回关键路径。
-        const billedBefore = this.tracing.usageSnapshot().length;
-        const suggestions = await this.generateSuggestions(messages).catch(
-          () => FALLBACK_SUGGESTIONS,
-        );
-        const billedAfter = this.tracing.usageSnapshot();
-        if (this.tracing.usageEnabled && billedAfter.length > billedBefore) {
-          this.emit(res, 'usage', {
-            entries: billedAfter.slice(billedBefore),
-            partial: true,
-          });
-        }
-        this.emit(res, 'data-suggestions', { messageId, suggestions });
-      }
     } catch (err) {
       // 顶层兜底：任何未预期异常都降级为 error + finish，不抛 500
       const msg = err instanceof Error ? err.message : String(err);
@@ -987,66 +311,380 @@ export class AiAgentService {
     }
   }
 
-  /** 按请求参数构建模型（enableThinking → qwen-plus-latest + enable_thinking 透传） */
+  /**
+   * 模型装配（工程债 5.2 抽到 `model-factory.ts`）。
+   *
+   * 主模型 / 轻量模型 / 追问模型的构造参数与环境变量历史（apiKey vs openAIApiKey、
+   * 思考模式为什么走 modelKwargs、追问为什么仍用主模型）全部跟着实现搬走了。
+   * 这里只留三个转发，service 不再直接持有 ChatOpenAI 的构造知识。
+   */
   private buildModel(params: AiChatStreamParams): ChatOpenAI {
-    const thinking = params.enableThinking === true;
-    const base = {
-      /**
-       * `apiKey` 才是 @langchain/openai v1 真正读取的字段；`openAIApiKey` 在该版本被忽略，
-       * 之前一直能用是因为 process.env.OPENAI_API_KEY 恰好与配置同值。
-       * 一旦给轻量模型配独立供应商（键不同），只传 openAIApiKey 会静默回落到 env 的旧 key → 401。
-       */
-      apiKey: this.config.get<string>('OPENAI_API_KEY'),
-      openAIApiKey: this.config.get<string>('OPENAI_API_KEY'),
-      temperature: thinking ? undefined : (params.temperature ?? 0.3),
-      /**
-       * 工单 31 P4：主回答模型显式给超时。
-       *
-       * 此前只有轻量模型配了 timeout —— 主模型上游卡住时，SSE 连接和额度一起挂住，
-       * 客户端只能等到自己超时。120s 是「长回答 + 工具循环」的上界，超过就没有意义了。
-       */
-      configuration: {
-        baseURL: this.config.get<string>('EMBEDDING_BASE_URL'),
-        timeout: Number(this.config.get('LLM_TIMEOUT_MS', 120_000)),
-      },
-      // 工单 13：构造器级回调，本轮所有模型调用（含多步 Agent 循环）自动进同一 trace
-      callbacks: this.tracing.current(),
-      // 工单 24 §s09：显式要求最后一帧带 usage。@langchain/openai 的 streamUsage 默认已开，
-      // 这里写出来是为了「不依赖默认值」—— 只在开关打开时传，关闭时请求体与改动前逐字节一致。
-      ...(this.tracing.usageEnabled
-        ? { streamOptions: { include_usage: true } }
-        : {}),
-    };
-    const modelName = this.resolveChatModelName(params);
-    // dashscope compatible-mode：thinking 经 modelKwargs 合入请求体顶层 enable_thinking（LangChain 无 extraBody 字段；thinking 模式下 temperature 不生效，不传）
-    const ctorArgs = thinking
-      ? { ...base, modelName, modelKwargs: { enable_thinking: true } }
-      : { ...base, modelName };
-    return new ChatOpenAI(ctorArgs as never);
-  }
-
-  /** 主模型名（buildModel 与用量上报共用一处，避免两处漂移） */
-  private resolveChatModelName(params: AiChatStreamParams): string {
-    return params.enableThinking === true
-      ? 'qwen-plus-latest'
-      : (params.model ?? this.config.get<string>('LLM_MODEL', 'qwen-plus'));
+    return this.models.buildModel(params);
   }
 
   /**
-   * 从一次非流式 `invoke()` 的返回值里取 token 用量并上报（工单 24 §s09）。
-   * 取不到 usage 就静默跳过，不影响业务。
+   * 阶段3~4：意图路由 + 前置检索（工程债 5.2 从 `streamChatInner` 抽出）。
+   *
+   * 这一段原先占了主方法的前 170 行，但它是一条**直线**：planner → 门控判定 →
+   * 并行 KB/Mem0 → 图谱预检 → 三个 data-* 事件 → surface。抽出来后主方法只剩
+   * 「调它 → 拿结果 → 进循环」，读主流程不必再穿过检索细节。
+   *
+   * 产出（主方法后续要用的全部东西）：
+   * - `plan` / `intentAllowsKb`：门控与上下文组装要用
+   * - `kbHit` / `memHits` / `graphText`：进 system prompt 的资料
+   * - `surface`：前置检索可能已产出一份界面蓝图（最常走的路径）
+   *
+   * ⚠️ 事件下发顺序与抽取前逐条一致（data-status → data-plan → data-status →
+   * data-grade → data-retrieve → data-graph → data-surface → data-memory）。
    */
-  private recordInvokeUsage(stage: string, resp: unknown, model: string): void {
-    if (!this.tracing.usageEnabled) return;
-    const um = (
-      resp as { usage_metadata?: { input_tokens?: number; output_tokens?: number } }
-    )?.usage_metadata;
-    if (!um) return;
-    this.tracing.recordUsage(stage, {
-      model,
-      input: um.input_tokens,
-      output: um.output_tokens,
+  private async runPreRetrieval(
+    res: Response,
+    ctx: {
+      userId: string;
+      sessionId: string;
+      params: AiChatStreamParams;
+      scope: VisibilityScope | undefined;
+      history: Array<{ role: string; content: string }>;
+      /** 本轮引用池（前置检索会往里登记知识库与图谱来源） */
+      sources: AiSourceDraft[];
+    },
+  ): Promise<{
+    plan: PlanResult;
+    kbHit: { items: Array<{ documentId: string; documentTitle: string; excerpt: string; content: string }>; text: string };
+    memHits: Mem0Hit[];
+    intentAllowsKb: boolean;
+    graphText: string;
+    surface: Surface | null;
+  }> {
+    const { userId, sessionId, params, scope, history, sources } = ctx;
+
+    // 3. 阶段1 意图路由 Planner（11 号工单：五类意图 + 建议检索词 + 工具门控；降级默认挂知识库）
+    this.emit(res, 'data-status', { stage: 'plan', text: '识别意图...' });
+    const plan = await this.planIntent(params.content, history);
+    this.emit(res, 'data-plan', {
+      intent: plan.intent,
+      suggestedTerms: plan.suggestedTerms,
     });
+    const intentLabel = INTENT_LABELS[plan.intent];
+    const focus =
+      plan.suggestedTerms.length > 0
+        ? plan.suggestedTerms.join(' ')
+        : plan.rewrittenQuery !== params.content
+          ? plan.rewrittenQuery
+          : '';
+    this.emit(res, 'data-status', {
+      stage: 'plan',
+      text: focus
+        ? `意图：${intentLabel} · 聚焦查询：${focus}`
+        : `意图：${intentLabel}`,
+    });
+
+    // 4. 并行检索：KB RAG（意图挂知识库 且 needRetrieve 且非寒暄，用改写后 query）+ Mem0（始终，用原问题）
+    const intentAllowsKb =
+      plan.intent === 'knowledge' || plan.intent === 'knowledge_then_web';
+    const shouldRetrieveKb =
+      intentAllowsKb && plan.needRetrieve && !plan.isChitchat;
+    // 门控打点：调「为什么没检索/没查图谱」时先看这行
+    this.logger.log(
+      `门控 intent=${plan.intent} needRetrieve=${plan.needRetrieve} isChitchat=${plan.isChitchat} 预检索=${shouldRetrieveKb} terms=[${plan.suggestedTerms.join(', ')}]`,
+    );
+    if (this.mem0.available)
+      this.emit(res, 'data-status', {
+        stage: 'memory',
+        text: '回忆相关记忆...',
+      });
+    const [kbHit, memHits] = await Promise.all([
+      shouldRetrieveKb
+        ? this.pipelineKbSearch(
+            res,
+            plan.rewrittenQuery,
+            params.content,
+            sources,
+            scope,
+          )
+        : Promise.resolve({ items: [], text: '' }),
+      this.mem0.search(params.content, userId, sessionId),
+    ]);
+
+    /**
+     * 图谱预检（12 号工单 `retrieve_graph` 的前置补充）。
+     *
+     * **为什么由代码代查而不是靠模型调工具**：预检索一旦命中，模型手里已有整段原文，
+     * 实测 3/3 个关系型提问都不会再主动调 `retrieve_graph` —— 免费资料到手后
+     * 没人会额外花一次工具调用。
+     *
+     * **为什么串行在知识库检索之后**：要拿 `kbHit` 的 documentId 限定子图范围
+     * （方案 C，见 preSearchGraph 注释）。代价是本地 Neo4j 一次查询（几十毫秒），
+     * 换来的是零短词噪音 —— 按实体名全库搜「生产」会命中安全生产/智能生产/生产制造。
+     *
+     * **为什么条件不绑 `needRetrieve`**：它回答的是「要不要查知识库」，而实测
+     * planner 对「高炉炼铁涉及哪些技术」判 needRetrieve=false（以为凭通用知识就能答），
+     * 会让知识库和图谱双双被跳过 —— 可图谱里明明有「高炉」。图谱查询便宜，
+     * 且后面还有「≥2 实体 + ≥1 关系」门槛过滤噪音。
+     */
+    const kgPre =
+      intentAllowsKb && !plan.isChitchat
+        ? await preSearchGraph(
+            { kg: this.kg, logger: this.logger },
+            kbHit.items.map((it) => it.documentId),
+            plan.suggestedTerms,
+            plan.rewrittenQuery,
+            scope,
+          )
+        : EMPTY_GRAPH_PRE;
+    /**
+     * 图谱预检结果映射 + 关系文本（工程债 5.2 抽到 `graph-presearch.ts`）。
+     *
+     * 这里只保留一句要点：**每条关系必须登记来源并带 [n]** —— SYSTEM_PROMPT 承诺
+     * 「图谱关系同样有编号」「回答此类问题优先引用对应 [n]」。若只拼纯文本，模型会照着
+     * 承诺去编不存在的编号（实测「本轮来源 1 条却写出 [2][3]」），被 `CitationStreamFilter`
+     * 全部吞掉、正文引用全空。登记格式与 `tools/retrieve-graph.ts` 保持一致。
+     */
+    const { kgEntities, kgRelations, kgMeaningful, graphText } =
+      prepareGraphContext(kgPre, sources, plan.rewrittenQuery, this.logger);
+
+    if (kbHit.items.length > 0) {
+      this.emit(res, 'data-retrieve', {
+        query: plan.rewrittenQuery,
+        items: kbHit.items,
+      });
+    }
+
+    /**
+     * 图谱走**时间轴**（data-graph），不走结果区 surface。
+     *
+     * 时间轴的图谱项本身就是完整展示（可折叠：mini 力导图 + 关系三元组列表），
+     * 再往结果区放一份 graphMini 就是同一张图画两遍。`graphMini` 组件保留在
+     * catalog 里备用（例如将来要做「多图谱对比」这类结果区编排）。
+     */
+    if (kgMeaningful) {
+      this.emit(res, 'data-graph', {
+        query: plan.rewrittenQuery,
+        entities: kgEntities,
+        relations: kgRelations,
+      });
+    }
+
+    /**
+     * 生成式 UI 切片：前置检索命中是**最常走的路径**，必须与工具路径一样下发界面蓝图，
+     * 否则用户看到的卡片只在「工具调用」分支出现，而绝大多数提问在那之前就已命中。
+     */
+    let surface: Surface | null = null;
+    if (kbHit.items.length > 0) {
+      surface =
+        this.emitSurface(
+          res,
+          buildKnowledgeSurface({ query: plan.rewrittenQuery, items: kbHit.items }),
+        ) ?? surface;
+    }
+    if (memHits.length > 0) {
+      this.emit(res, 'data-memory', {
+        memories: memHits.map((m) => ({ layer: m.layer, text: m.text })),
+      });
+    }
+
+    return { plan, kbHit, memHits, intentAllowsKb, graphText, surface };
+  }
+
+  /**
+   * 工单 24 P0 兜底 —— 「判对了却不检索」（工程债 5.2 从 `streamChatInner` 抽出）。
+   *
+   * 现象（s04 实测 5/50）：意图判成 knowledge、预检索返回 0 条，
+   * 模型一次工具都不调，直接用参数记忆答内部制度问题，答案里也没有任何引用。
+   *
+   * 处理：由代码代调一次 `retrieve_knowledge`，把结果（**包括「0 条命中」这个事实**）
+   * 拼进【知识库检索资料】。检索为空时，模型至少拿到"确实查过且没有"的依据，
+   * 会答「库内没有相关规定」而不是照着通用常识编一套流程。
+   *
+   * 为什么不用 `tool_choice` 强制首轮调用（更优雅的做法）：qwen-plus 支持，
+   * 但 DeepSeek 的 thinking 模式对 required/指定函数直接返回 400（2026-10-21 实测）。
+   * 兜底逻辑不能依赖供应商特性 —— 主回答模型一换，整轮对话就失败。
+   *
+   * 开关：`FORCE_RETRIEVE_ON_EMPTY=false` 可关闭（默认开）。代调计入工具预算。
+   *
+   * @returns 代调得到的检索正文（未触发或失败时为空串）
+   */
+  private async maybeForceRetrieve(
+    res: Response,
+    ctx: {
+      params: AiChatStreamParams;
+      scope: VisibilityScope | undefined;
+      plan: PlanResult;
+      kbHit: { items: unknown[] };
+      intentAllowsKb: boolean;
+      sources: AiSourceDraft[];
+      gate: ToolGate;
+    },
+  ): Promise<string> {
+    const { params, scope, plan, kbHit, intentAllowsKb, sources, gate } = ctx;
+    let forcedRetrieveText = '';
+    const forceRetrieve = shouldForceRetrieve({
+      enabled: process.env.FORCE_RETRIEVE_ON_EMPTY !== 'false',
+      intentAllowsKb,
+      needRetrieve: plan.needRetrieve,
+      isChitchat: plan.isChitchat,
+      kbItemCount: kbHit.items.length,
+    });
+    if (!forceRetrieve) return forcedRetrieveText;
+
+    try {
+      // 让前端和评测都看得见「这次检索是代码补的」—— 否则它只存在于日志里，
+      // 评测会误判成「本轮没检索」（s03 的行为一致率就是这么掉下来的）
+      this.emit(res, 'data-status', {
+        stage: 'retrieve',
+        text: '预检索为空，补充检索...',
+        forced: true,
+      });
+      const forced = await retrieveKnowledge(
+        { query: this.buildForceQuery(plan, params.content) },
+        { question: params.content, scope },
+        this.toolDeps(res, sources),
+      );
+      // 代调计入工具预算（与循环共用同一份计数，否则「还剩几次」会与实际不符）
+      gate.budget.total += 1;
+      forcedRetrieveText = forced.content;
+      this.logger.log(
+        `预检索为空 → 代调 retrieve_knowledge 一次 grade=${forced.grade} items=${forced.items?.length ?? 0}`,
+      );
+    } catch (err) {
+      this.logger.warn(
+        `代调 retrieve_knowledge 失败（不影响主链路）：${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+    return forcedRetrieveText;
+  }
+
+  /**
+   * 收尾（工程债 5.2 从 `streamChatInner` 抽出）：引用过滤 → data-sources →
+   * usage/finish → 落库 → 记忆管线 → 追问。
+   *
+   * 抽出的原因：这一段是「回答已经生成完之后的所有副作用」，与循环、检索都没有关系。
+   * 主方法里它原本占 120 行，读起来像第二个函数体。
+   *
+   * ⚠️ 顺序即语义，不要重排：
+   * - `data-sources` 必须在 `finish` 之前（前端靠它渲染引用块）
+   * - 追问必须在**落库之后**（工单 31 P4：finish 先发，别让追问挡收尾）
+   */
+  private async finishTurn(
+    res: Response,
+    ctx: {
+      userId: string;
+      sessionId: string;
+      params: AiChatStreamParams;
+      trace: ChatTrace;
+      messageId: string;
+      answer: string;
+      sources: AiSourceDraft[];
+      surfaceToPersist: Surface | null;
+      citeFilter: CitationStreamFilter;
+      userEvicted: unknown[];
+      aborted: boolean;
+      messages: Array<SystemMessage | HumanMessage | AIMessage | ToolMessage>;
+    },
+  ): Promise<void> {
+    const {
+      userId,
+      sessionId,
+      params,
+      trace,
+      messageId,
+      answer,
+      sources,
+      surfaceToPersist,
+      citeFilter,
+      userEvicted,
+      aborted,
+      messages,
+    } = ctx;
+
+    // 5. 引用过滤（11 号工单阶段6：只下发被 [n] 引用的来源；无标记回退全量）→ data-sources
+    const finalSources = filterCitedSources(answer, sources);
+    this.emit(res, 'data-sources', { sources: finalSources });
+    // 工单 24 P0：越界引用编号（引了 [n] 但本轮没有第 n 条来源）—— 只报不改正文
+    const invalidCitations = findInvalidCitations(answer, sources.length);
+    if (invalidCitations.length > 0) {
+      this.logger.warn(
+        `答案含越界引用编号 [${invalidCitations.join('],[')}]，本轮来源共 ${sources.length} 条`,
+      );
+    }
+    if (citeFilter.droppedCount > 0) {
+      this.logger.warn(
+        `流式过滤丢掉了 ${citeFilter.droppedCount} 个越界引用编号 [${citeFilter.droppedList.join(',')}]（本轮来源 ${sources.length} 条）`,
+      );
+    }
+
+    /**
+     * 6. 推荐追问**移出关键路径**（工单 31 P4）。
+     *
+     * 实测：正文 6.5s 结束，`finish` 却在 14.5s —— 中间 8 秒全在等追问生成，
+     * 用户看着「答完了但没结束」的转圈。追问是锦上添花，没理由让它挡住收尾。
+     * 现在 finish 先发（suggestions 为空数组），落库后单独发 `data-suggestions`。
+     */
+    // 工单 24 §s09：把本轮各环节 token 用量下发给客户端汇总。
+    // 只在采集开关打开时下发 —— 关闭时事件序列与改动前逐字节一致（验收标准 #7）。
+    // 注意：Mem0 事实抽取是 `void ingestMem0()` 在响应结束后异步跑的，不在这份账单里。
+    if (this.tracing.usageEnabled) {
+      this.emit(res, 'usage', { entries: this.tracing.usageSnapshot() });
+    }
+    // 工单 13：附带 traceId（tracing 未启用时为 undefined，JSON 序列化时自动省略），供评测/前端关联
+    this.emit(res, 'finish', {
+      messageId,
+      // 追问稍后经 data-suggestions 单独下发，见上方注释
+      suggestions: [] as string[],
+      traceId: trace.traceId(),
+      // 工单 24 P0：越界编号随 finish 下发，前端/评测可直接统计（无越界时为空数组，省略）
+      ...(invalidCitations.length > 0 ? { invalidCitations } : {}),
+      // 被流式过滤器丢掉的越界编号数 —— 这才是「模型想编造几次」的真实计数
+      ...(citeFilter.droppedCount > 0 ? { droppedCitations: citeFilter.droppedCount } : {}),
+    });
+
+    // 7. 持久化 assistant 消息（断连时也落库已生成部分）+ 记忆管线收尾（图3 第5/6步）
+    const finalAnswer = answer || '（本次回答未生成内容）';
+    // 工单 13：登记 trace 最终输出（回答正文 + 引用条数）
+    trace.finish({ answer: finalAnswer, sources: finalSources.length });
+    await this.sessions.appendMessage(
+      sessionId,
+      userId,
+      'assistant',
+      finalAnswer,
+      finalSources,
+      surfaceToPersist,
+    );
+    const evicted = await this.memoryCache.writeBack(userId, sessionId, {
+      role: 'assistant',
+      content: finalAnswer,
+    });
+    // 异步任务不阻塞响应：溢出增量摘要 + Mem0 事实分类写入（内部全降级）
+    void this.memoryCache.summarizeOverflow(userId, sessionId, [
+      ...(userEvicted as never[]),
+      ...evicted,
+    ]);
+    void this.ingestMem0(userId, sessionId, params.content, finalAnswer);
+    this.logger.log(
+      `AI 对话完成 userId=${userId} session=${sessionId} answerLen=${answer.length} sources=${finalSources.length}`,
+    );
+
+    /**
+     * 追问在**落库之后**生成：此时用户已经收到 finish，等待发生在后台。
+     * 断连（aborted）时跳过 —— 别为已经关掉的页面花一次模型调用。
+     */
+    if (!aborted) {
+      // 工单 32 追加段：追问的用量晚于首份账单（上面 usage 帧已序列化发出），
+      // 只补发新增条目，`partial: true` 让消费方区分「首份账单」与「补充账单」。
+      // 不能把首份 usage 挪到这里 —— 那等于把账单推回关键路径。
+      const billedBefore = this.tracing.usageSnapshot().length;
+      const suggestions = await this.models.generateSuggestions(messages).catch(
+        () => FALLBACK_SUGGESTIONS,
+      );
+      const billedAfter = this.tracing.usageSnapshot();
+      if (this.tracing.usageEnabled && billedAfter.length > billedBefore) {
+        this.emit(res, 'usage', {
+          entries: billedAfter.slice(billedBefore),
+          partial: true,
+        });
+      }
+      this.emit(res, 'data-suggestions', { messageId, suggestions });
+    }
   }
 
   /**
@@ -1066,7 +704,7 @@ export class AiAgentService {
       isChitchat: false,
     };
     try {
-      const model = this.buildUtilityModel(300, this.planTimeoutMs());
+      const model = this.models.buildUtilityModel(300, this.models.planTimeoutMs());
       const recent =
         history
           .slice(-6)
@@ -1092,7 +730,7 @@ export class AiAgentService {
 - 其余：needRetrieve=true。只输出 JSON，不要输出其他内容`),
         new HumanMessage(`最近对话：\n${recent}\n\n当前问题：${question}`),
       ]);
-      this.recordInvokeUsage('plan', resp, this.utilityModelName());
+      this.models.recordInvokeUsage('plan', resp, this.models.utilityModelName());
       const raw = typeof resp.content === 'string' ? resp.content : '';
       const match = raw.match(/\{[\s\S]*\}/);
       if (!match) throw new Error('意图路由解析失败');
@@ -1134,107 +772,6 @@ export class AiAgentService {
     }
   }
 
-  /**
-   * 图谱预检（12 号工单 `retrieve_graph` 的前置补充）。
-   *
-   * **为什么不能拿整句查**：`KgService.searchGraph` 的 Cypher 是
-   * `toLower(e.name) CONTAINS toLower($q)` —— 判断「实体名是否包含查询词」。
-   * 传「高炉炼铁涉及哪些技术」永远匹配不到名为「高炉」的实体（2026-10-28 实测实体=0）。
-   * 图谱工具平时能用，是因为模型给它的本来就是短词。
-   *
-   * 所以用 planner 产出的 `suggestedTerms` 逐个查，按实体名 / 三元组去重合并。
-   * 任一词失败不影响其它；整体失败由调用方 catch 降级为空。
-   */
-  private async preSearchGraph(
-    docIds: string[],
-    terms: string[],
-    fallbackQuery: string,
-    scope?: VisibilityScope,
-  ): Promise<{ entities: KgEntityHit[]; edges: KgEdgeRow[] }> {
-    /**
-     * 主路径：按「已命中文档」取子图。
-     *
-     * 相关性由文档检索（BM25 + rerank）保证，图谱只展开这些文档里提到的实体关系 ——
-     * 不靠猜查询词，因而没有短词噪音（实测按名字搜「生产」命中一堆跨概念实体）。
-     */
-    if (docIds.length > 0) {
-      const sub = await this.kg.getSubgraphByDocIds(docIds, 20, scope).catch(() => null);
-      if (sub && sub.entities.length >= 2 && sub.edges.length >= 1) {
-        this.logger.log(
-          `图谱预检(按文档) docs=${docIds.length} → 实体=${sub.entities.length} 关系=${sub.edges.length}`,
-        );
-        return sub;
-      }
-      this.logger.log(
-        `图谱预检(按文档) docs=${docIds.length} → 实体=${sub?.entities.length ?? 0} 关系=${sub?.edges.length ?? 0}，转拆词兜底`,
-      );
-    }
-
-    // 兜底：文档 0 命中、或文档内没抽出实体时，退回按短词全库匹配（有噪音，但总比没有强）
-    const raw = terms.length > 0 ? terms : [fallbackQuery];
-    /**
-     * 词表扩展：中文复合词再取前 2 字。
-     *
-     * 图谱是 `实体名 CONTAINS 查询词`，而 planner 给的是「高炉炼铁 / 炼铁技术 / 冶金工艺」
-     * 这类复合词 —— 实体名「高炉」并不包含「高炉炼铁」，于是明明有数据也查不到
-     * （2026-10-28 实测：复合词 0 命中，拆出「高炉」后命中）。
-     * 噪音由后面的「≥2 实体 + ≥1 关系」门槛过滤。
-     */
-    const expanded = new Set<string>();
-    for (const t of raw) {
-      const term = t.trim();
-      if (!term) continue;
-      expanded.add(term);
-      if (term.length >= 3) expanded.add(term.slice(0, 2));
-    }
-    const queries = [...expanded].slice(0, 6);
-
-    const results = await Promise.all(
-      queries.map((q) =>
-        this.kg.searchGraph(q, undefined, 8, scope).catch(() => ({
-          entities: [] as KgEntityHit[],
-          edges: [] as KgEdgeRow[],
-          docEdges: [],
-        })),
-      ),
-    );
-
-    const entMap = new Map<string, KgEntityHit>();
-    const edgeMap = new Map<string, KgEdgeRow>();
-    for (const r of results) {
-      for (const e of r.entities) entMap.set(e.name, e);
-      for (const e of r.edges) {
-        edgeMap.set(`${e.sourceName}|${e.relation}|${e.targetName}`, e);
-      }
-    }
-    this.logger.log(
-      `图谱预检 terms=[${queries.join(', ')}] → 实体=${entMap.size} 关系=${edgeMap.size}`,
-    );
-    /**
-     * 锚定判据：兜底是「实体名 CONTAINS 查询词」的全库匹配，短词会跨概念命中
-     * （实测问「项目立项的预算审批流程」→ terms 含「流程」→ 命中钢铁业务的
-     * 「生产流程 —实现→ 操作少人化」，5 实体 / 8 关系全是噪声并被并入上下文）。
-     *
-     * 判据：**至少一个命中实体名必须是本轮改写查询的子串**。
-     * 「项目立项」在原问题里 → 保留；「生产流程」不在 → 整批否决、不并入图谱。
-     * 高炉那类场景不受影响：「高炉炼铁涉及哪些技术」的子串就是「高炉」，实体名恰好命中。
-     */
-    const normalizedQuery = fallbackQuery.trim();
-    const anchored = [...entMap.keys()].filter(
-      (name) => name.length >= 2 && normalizedQuery.includes(name),
-    );
-    if (anchored.length === 0) {
-      this.logger.log(
-        `图谱预检 兜底否决：命中实体名均不在原问题中（实体=${entMap.size} 关系=${edgeMap.size}），不并入上下文`,
-      );
-      return { entities: [], edges: [] };
-    }
-    this.logger.log(
-      `图谱预检 锚定通过：${anchored.slice(0, 5).join('、')}（共 ${anchored.length} 个）`,
-    );
-    return { entities: [...entMap.values()], edges: [...edgeMap.values()] };
-  }
-
   /** 阶段1 工具门控（11 号工单；12 号：kb 类意图补挂 retrieve_graph）——按五类意图决定本轮可用工具集 */
   private toolsForIntent(intent: AgentIntent): string[] {    switch (intent) {
       case 'chitchat':
@@ -1264,7 +801,7 @@ export class AiAgentService {
   ): Promise<ChunkGrade[] | null> {
     if (chunks.length === 0) return [];
     try {
-      const model = this.buildUtilityModel(500, this.gradeTimeoutMs());
+      const model = this.models.buildUtilityModel(500, this.models.gradeTimeoutMs());
       /**
        * 工单 33 P3：评估看到的正文必须与**进上下文的长度一致**。
        *
@@ -1283,7 +820,7 @@ grade 取值：
 对每条资料的 index 都输出一个 grade。只输出 JSON，不要输出其他内容。`),
         new HumanMessage(`问题：${question}\n\n资料：\n${list}`),
       ]);
-      this.recordInvokeUsage('grade', resp, this.utilityModelName());
+      this.models.recordInvokeUsage('grade', resp, this.models.utilityModelName());
       const raw = typeof resp.content === 'string' ? resp.content : '';
       const match = raw.match(/\{[\s\S]*\}/);
       if (!match) throw new Error('切题评估解析失败');
@@ -1311,67 +848,6 @@ grade 取值：
       );
       return null;
     }
-  }
-
-  /**
-   * 引用登记（11 号工单阶段6）：返回全局编号 [n]，与最终 sources 序号一致；
-   * knowledge 按 doc_id 去重、web 按 url 去重，重复登记返回既有编号。
-   *
-   * 工单 23：去重逻辑已下沉到 tools/source-registry.ts，这里只做委托 ——
-   * 前置管线（KB 预检索）仍走本方法，保持调用点不变。
-   */
-  private registerSource(
-    sources: AiSourceDraft[],
-    draft: AiSourceDraft,
-  ): number {
-    return createSourceRegistry(sources).register(draft);
-  }
-
-  /**
-   * 引用过滤（11 号工单阶段6）：解析最终文本的 [n]（知识库）与 [Wk]/(来源: 域名)（Web），
-   * 只保留真正被引用的来源；无任何标记或过滤结果为空时回退全量（现状兜底）。
-   */
-  private filterCitedSources(
-    answer: string,
-    drafts: AiSourceDraft[],
-  ): Array<AiSource & { index: number }> {
-    const all = drafts.map((s, i) => ({ index: i + 1, ...s }));
-    if (all.length === 0 || !answer) return all;
-    const numeric = new Set<number>();
-    for (const m of answer.matchAll(/\[(\d{1,3})\]/g))
-      numeric.add(Number(m[1]));
-    const wNums = new Set<number>();
-    for (const m of answer.matchAll(/\[W(\d{1,2})\]/gi))
-      wNums.add(Number(m[1]));
-    const hasDomainHint = /\(来源[:：]/.test(answer);
-    // web 的局部序号 Wk → 全局 index（按登记顺序）
-    const webLocalToGlobal = new Map<number, number>();
-    let w = 0;
-    for (const s of all) {
-      if (s.kind === 'web') {
-        w += 1;
-        webLocalToGlobal.set(w, s.index);
-      }
-    }
-    const kept = all.filter((s) => {
-      if (s.kind === 'web') {
-        for (const [local, idx] of webLocalToGlobal) {
-          if (idx === s.index && wNums.has(local)) return true;
-        }
-        if (
-          (hasDomainHint || wNums.size > 0) &&
-          s.url &&
-          answer.includes(safeDomain(s.url))
-        )
-          return true;
-        return false;
-      }
-      // knowledge / graph（12 号：图谱来源同样按 [n] 全局编号引用）均按数字标记过滤
-      return numeric.has(s.index);
-    });
-    const hasAnyMarker = numeric.size > 0 || wNums.size > 0 || hasDomainHint;
-    if (!hasAnyMarker || kept.length === 0) return all;
-    return kept;
   }
 
   /**
@@ -1446,7 +922,7 @@ grade 取值：
       }> = [];
       const lines: string[] = [];
       for (const it of kept) {
-        const n = this.registerSource(sources, {
+        const n = createSourceRegistry(sources).register({
           kind: 'knowledge',
           title: it.doc_title,
           ref: it.doc_id,
@@ -1512,7 +988,7 @@ grade 取值：
   ): Promise<void> {
     if (!this.mem0.available) return;
     try {
-      const model = this.buildUtilityModel(300, 10000);
+      const model = this.models.buildUtilityModel(300, 10000);
       const resp = await model.invoke([
         new SystemMessage(`你是记忆抽取分类器。判断这轮问答是否包含值得记住的「用户事实」，只输出 JSON：{"facts":[{"text":"简体中文短句","layer":"user"或"session"}]}
 - layer=user：跨会话有效的用户身份/岗位/团队/回答偏好/长期约束
@@ -1522,7 +998,7 @@ grade 取值：
         new HumanMessage(`用户：${question}\n助手：${answer.slice(0, 1000)}`),
       ]);
       // 记忆抽取在响应结束后异步跑，不计入下发给客户端的 usage 事件，但服务端可见
-      this.recordInvokeUsage('memory', resp, this.utilityModelName());
+      this.models.recordInvokeUsage('memory', resp, this.models.utilityModelName());
       const raw = typeof resp.content === 'string' ? resp.content : '';
       const match = raw.match(/\{[\s\S]*\}/);
       if (!match) return;
@@ -1555,87 +1031,6 @@ grade 取值：
   private buildForceQuery(plan: PlanResult, question: string): string {
     if (plan.suggestedTerms.length > 0) return plan.suggestedTerms.join(' ');
     return plan.rewrittenQuery || question;
-  }
-
-  /** 轻量模型名（工单 24 §s09：用量上报也要带同一个名字，避免与构建处漂移） */
-  private utilityModelName(): string {
-    return this.config.get<string>('MEMORY_LLM_MODEL', 'qwen-turbo');
-  }
-
-  /**
-   * 意图路由 / 切题评估的超时（毫秒）。
-   *
-   * 为什么要可配：这两个环节原来写死 5s，而 `MEMORY_LLM_MODEL`（qwen3.8-flash）
-   * 频繁超过 5s。一旦超时，`planIntent` 直接 fallback 成 `knowledge`、
-   * `gradeChunks` 直接放行全量资料 —— **约四分之一的轮次根本没做真正的判断**，
-   * 且过程中不会报错，只在日志里留一行 WARN。
-   *
-   * 2026-10-21 实测：50 条 × 2 轮共 100 次请求，意图路由降级 27 次。
-   * 放宽到 15s 后由 `PLAN_TIMEOUT_MS` 控制，默认 15s（代价是最慢轮次首字延迟变长）。
-   */
-  private planTimeoutMs(): number {
-    return Number(this.config.get('PLAN_TIMEOUT_MS', 15000));
-  }
-
-  /** 切题评估超时；默认保持原值 5s，可用 `GRADE_TIMEOUT_MS` 覆盖 */
-  private gradeTimeoutMs(): number {
-    return Number(this.config.get('GRADE_TIMEOUT_MS', 5000));
-  }
-
-  /** 轻量工具模型（改写判断/摘要/记忆抽取共用）：MEMORY_LLM_MODEL 默认 qwen-turbo，快速失败 */
-  private buildUtilityModel(maxTokens: number, timeoutMs: number): ChatOpenAI {
-    /**
-     * 轻量模型可以走**独立端点**（`UTILITY_API_KEY` / `UTILITY_BASE_URL`），
-     * 不填则回落到主端点（原行为）。用于「意图路由打算换更快的供应商」这类实验：
-     * 只改这一段，主回答与向量化不受影响 —— 向量化必须留在 DashScope。
-     */
-    const utilityKey = this.config.get<string>('UTILITY_API_KEY');
-    const utilityBase = this.config.get<string>('UTILITY_BASE_URL');
-    return new ChatOpenAI({
-      apiKey: utilityKey || this.config.get<string>('OPENAI_API_KEY'),
-      openAIApiKey: utilityKey || this.config.get<string>('OPENAI_API_KEY'),
-      modelName: this.utilityModelName(),
-      /**
-       * 默认 0.1。评测要可复现时设 `UTILITY_TEMPERATURE=0` ——
-       * 意图路由/切题评估都是「输出 JSON 分类」任务，0.1 的采样会带来同题不同判，
-       * 而这两个环节一旦判错，下游检索、引用、工具选择全链路都跟着变。
-       */
-      temperature: Number(this.config.get('UTILITY_TEMPERATURE', 0.1)),
-      /**
-       * qwen3.x 系列默认开启思考模式（返回 reasoning_content）。
-       *
-       * planner / grade 都是「输出结构化 JSON」的实时环节，思考链会把单次调用从 ~0.9s
-       * 拖到 ~9s：grade 的 `GRADE_TIMEOUT_MS` 默认 5s 必然触发，等于降级了个寂寞。
-       * 显式关闭。非 qwen3 端点（如 DeepSeek）不传，避免未知参数。
-       *
-       * 必须走 `modelKwargs`：实测顶层 `extra_body` 包裹无效（仍会思考 9s），
-       * 而 `thinking_budget: 0` 会被上游判为非法参数（要求正整数）。
-       */
-      ...(this.utilityModelName().startsWith('qwen3')
-        ? { modelKwargs: { enable_thinking: false } }
-        : {}),
-      maxTokens,
-      maxRetries: 0,
-      configuration: {
-        baseURL: utilityBase || this.config.get<string>('EMBEDDING_BASE_URL'),
-        timeout: timeoutMs,
-      },
-      // 工单 13：意图路由 / 切题评估 / 记忆抽取共用轻量模型，同样进本轮 trace
-      callbacks: this.tracing.current(),
-    } as never);
-  }
-
-  /** 提取 thinking 增量（qwen 经 compatible-mode 返回 reasoning_content） */
-  private extractReasoning(chunk: unknown): string {
-    const c = chunk as {
-      additional_kwargs?: { reasoning_content?: string };
-      reasoning_content?: string;
-      content?: unknown;
-    };
-    if (c?.additional_kwargs?.reasoning_content)
-      return c.additional_kwargs.reasoning_content;
-    if (typeof c?.reasoning_content === 'string') return c.reasoning_content;
-    return '';
   }
 
   /**
@@ -1736,64 +1131,6 @@ grade 取值：
         '检索企业知识图谱中的实体关系子图（人/组织/技术/术语等实体及其关联），适合回答「实体之间的关系、谁审批、谁归属哪个流程」类问题；作为文档检索的补充',
       schema: z.object({ query: z.string().describe('实体名或关系关键词') }),
     });
-  }
-
-  /** 基于最终 messages 生成 6 条推荐追问（非流式，失败由调用方兜底固定池） */
-  private async generateSuggestions(
-    messages: Array<SystemMessage | HumanMessage | AIMessage | ToolMessage>,
-  ): Promise<string[]> {
-    /**
-     * 工单 31 P4：推荐追问改用轻量模型 + 超时 + 不重试。
-     *
-     * 它此前用主模型（qwen-plus）、卡在 `finish` 之前，实测占单轮 token 的 14%，
-     * 且用户要多等一次完整往返才收到结束事件。追问是「锦上添花」，没有理由用主模型的价。
-     */
-    /**
-     * 默认用主模型：实测 `qwen3.7-flash` 生成 6 条追问要 16s（`qwen-plus` 是 2s），
-     * 而 `qwen-turbo` 在本账号被限流（429）。追问已在关键路径之外，但 16s 会让它
-     * 落到下一轮对话里，反而更糟 —— 宁可用 plus 换确定性。
-     */
-    const suggestionModelName = this.config.get<string>(
-      'SUGGEST_LLM_MODEL',
-      this.config.get<string>('LLM_MODEL', 'qwen-plus'),
-    );
-    const suggestionModel = new ChatOpenAI({
-      apiKey: this.config.get<string>('OPENAI_API_KEY'),
-      openAIApiKey: this.config.get<string>('OPENAI_API_KEY'),
-      modelName: suggestionModelName,
-      temperature: 0.8,
-      maxTokens: 300,
-      maxRetries: 0,
-      configuration: {
-        baseURL: this.config.get<string>('EMBEDDING_BASE_URL'),
-        timeout: Number(this.config.get('SUGGEST_TIMEOUT_MS', 8_000)),
-      },
-      // 工单 13：推荐追问生成同样进本轮 trace
-      callbacks: this.tracing.current(),
-    });
-    const resp = await suggestionModel.invoke([
-      new SystemMessage(
-        '根据对话内容，生成用户最可能继续追问的 6 个问题。只输出 JSON 数组，每项一个短句（15 字内），不要输出其他内容。',
-      ),
-      ...messages.slice(-4),
-      new HumanMessage('请生成 6 条推荐追问。'),
-    ]);
-    this.recordInvokeUsage('suggestions', resp, suggestionModelName);
-    const raw = typeof resp.content === 'string' ? resp.content : '';
-    const match = raw.match(/\[[\s\S]*\]/);
-    if (!match) throw new Error('suggestions 解析失败');
-    const parsed = JSON.parse(match[0]) as unknown;
-    if (!Array.isArray(parsed) || parsed.length === 0)
-      throw new Error('suggestions 为空');
-    return parsed.filter((s): s is string => typeof s === 'string').slice(0, 6);
-  }
-
-  private safeParseArgs(args: string): Record<string, unknown> {
-    try {
-      return args ? (JSON.parse(args) as Record<string, unknown>) : {};
-    } catch {
-      return { query: args };
-    }
   }
 
   private writeSseHeaders(res: Response): void {

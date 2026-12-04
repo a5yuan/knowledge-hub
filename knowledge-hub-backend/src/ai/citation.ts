@@ -183,3 +183,57 @@ export class CitationStreamFilter {
     return rest;
   }
 }
+
+/**
+ * 引用过滤（11 号工单阶段6，工程债 5.2 从 `ai-agent.service.ts` 逐行搬运）：
+ * 解析最终文本的 `[n]`（知识库 / 图谱）与 `[Wk]` / `(来源: 域名)`（Web），
+ * **只下发真正被引用的来源**；无任何标记或过滤结果为空时回退全量（现状兜底）。
+ *
+ * 为什么搬到这里：这是一个纯函数（文本 + 草稿 → 来源数组），留在 service 里时
+ * 只能靠跑完整对话观察「哪些来源被下发了」。与 `findInvalidCitations` 同源同形，
+ * 放在一起才能一眼看出两者的编号口径是否一致。
+ *
+ * @param answer 最终答案正文
+ * @param drafts 本轮登记的全部来源草稿（不含 index，按登记顺序）
+ */
+
+import { safeDomain } from './tools/utils';
+export function filterCitedSources<
+  T extends { kind: 'knowledge' | 'web' | 'graph'; url?: string },
+>(answer: string, drafts: T[]): Array<T & { index: number }> {
+  const all = drafts.map((s, i) => ({ index: i + 1, ...s }));
+  if (all.length === 0 || !answer) return all;
+  const numeric = new Set<number>();
+  for (const m of answer.matchAll(/\[(\d{1,3})\]/g)) numeric.add(Number(m[1]));
+  const wNums = new Set<number>();
+  for (const m of answer.matchAll(/\[W(\d{1,2})\]/gi)) wNums.add(Number(m[1]));
+  const hasDomainHint = /\(来源[:：]/.test(answer);
+  // web 的局部序号 Wk → 全局 index（按登记顺序）
+  const webLocalToGlobal = new Map<number, number>();
+  let w = 0;
+  for (const s of all) {
+    if (s.kind === 'web') {
+      w += 1;
+      webLocalToGlobal.set(w, s.index);
+    }
+  }
+  const kept = all.filter((s) => {
+    if (s.kind === 'web') {
+      for (const [local, idx] of webLocalToGlobal) {
+        if (idx === s.index && wNums.has(local)) return true;
+      }
+      if (
+        (hasDomainHint || wNums.size > 0) &&
+        s.url &&
+        answer.includes(safeDomain(s.url))
+      )
+        return true;
+      return false;
+    }
+    // knowledge / graph（12 号：图谱来源同样按 [n] 全局编号引用）均按数字标记过滤
+    return numeric.has(s.index);
+  });
+  const hasAnyMarker = numeric.size > 0 || wNums.size > 0 || hasDomainHint;
+  if (!hasAnyMarker || kept.length === 0) return all;
+  return kept;
+}
