@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
-import { ElMessage, type UploadUserFile } from 'element-plus'
+import { ElMessage, type FormInstance, type FormRules, type UploadUserFile } from 'element-plus'
 import { UploadFilled } from '@element-plus/icons-vue'
 import { uploadDocuments } from '@/api/documents'
 import { useUserStore } from '@/stores/user'
@@ -18,11 +18,23 @@ const visible = defineModel<boolean>('visible', { required: true })
 const userStore = useUserStore()
 
 const fieldsRef = ref<InstanceType<typeof DocMetaFields>>()
+const formRef = ref<FormInstance>()
 const fileList = ref<UploadUserFile[]>([])
 const submitting = ref(false)
 const failedItems = ref<{ name: string; message: string }[]>([])
 
 const meta = ref<MetaForm>({ categoryId: '', tagIds: [], visibility: 'private', folderId: null })
+
+/**
+ * el-form 必须绑定 :model + :rules。
+ * 子组件 DocMetaFields 的 el-form-item 带 prop="categoryId" 与 required：
+ * 没有 :model 时 formContext.model 为空 → fieldValue 恒为 undefined → 无论选没选都报
+ * 「categoryId is required」（Element Plus 对无 message 的 required 规则用默认文案）。
+ * 这正是「下拉框显示已选中却校验不过」的根因。
+ */
+const rules: FormRules = {
+  categoryId: [{ required: true, message: '请选择文档分类', trigger: 'change' }],
+}
 
 watch(visible, (open) => {
   if (!open) return
@@ -40,6 +52,8 @@ watch(visible, (open) => {
     visibility: defaultVisibility[props.zone],
     folderId: props.folderId ?? null,
   }
+  // destroy-on-close 下弹窗内容是复用的，上一轮的错误态要清掉
+  formRef.value?.clearValidate()
 })
 
 async function submit(): Promise<void> {
@@ -51,10 +65,8 @@ async function submit(): Promise<void> {
     ElMessage.warning('请先选择要上传的文件')
     return
   }
-  if (!meta.value.categoryId) {
-    ElMessage.warning('请选择文档分类')
-    return
-  }
+  const valid = await formRef.value?.validate().catch(() => false)
+  if (!valid) return
   submitting.value = true
   failedItems.value = []
   try {
@@ -83,7 +95,7 @@ async function submit(): Promise<void> {
 
 <template>
   <el-dialog v-model="visible" title="批量上传" width="560px" destroy-on-close>
-    <el-form label-width="90px" @submit.prevent>
+    <el-form ref="formRef" label-width="90px" :model="meta" :rules="rules" @submit.prevent>
       <el-form-item label="选择文件" required>
         <el-upload v-model:file-list="fileList" drag multiple :auto-upload="false"
           accept=".pdf,.docx,.xlsx,.pptx,.md,.txt">
