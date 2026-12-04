@@ -18,12 +18,12 @@ scope: 全栈（后端 NestJS + 前端 Vue3）
 | 组 | 总数 | ✅ 已修 | ⬜ 待修 | ❓/🚫 |
 |---|---|---|---|---|
 | P0 安全与正确性 | 2 | 2 | 0 | 0 |
-| P1 数据正确性 | 4 | **4** | 0 | 0 |
+| P1 数据正确性 | 5 | **5** | 0 | 0 |
 | P2 体验 | 4 | **4** | 0 | 0 |
 | 功能缺口 | 6 | **6** | 0 | 0 |
 | 工程债 | 6 | **6** | 0 | 0 |
 | 待决策 | 2 | 0 | 0 | 2 |
-| **合计** | **24** | **22** | **0** | **2** |
+| **合计** | **25** | **23** | **0** | **2** |
 
 ---
 
@@ -85,6 +85,17 @@ scope: 全栈（后端 NestJS + 前端 Vue3）
   - 4 个调用点统一改用 `latestDescriptionAgg()` / `descriptionFromKey()` / `latestDescriptionOr()`，不再各写一份 Cypher。
 - **测试**：新增 `src/kg/latest-description.spec.ts`（含源码守卫：`kg.service.ts` 里不允许再出现 `last(collect(...))`，且 `MENTIONS` 写入必须落 `updated_at`）。后端全量 **38 suites / 354 tests 全绿**。
 - **实测验收**：`work/verify-latest-desc.mjs` 对 287 个实体逐条比对「新 Cypher vs JS 参考实现」→ **不一致 0 个**；同一查询连跑 3 次结果字节一致；`EXPLAIN` 计划中 `collect` 出现 **0** 次。另 `work/verify-kg-queries.mjs` 跑通总览（287 行 / 445 ms）、节点分页（含 SKIP）、种子实体三条查询，空描述均为 0。
+- **API 侧验收**：编译后另起 3010 实例（不影响 3000 上的服务），`work/verify-api-kg.mjs` 打 `/kg/search`（5 条实体）、`/kg/overview`（287 条）、`/kg/nodes`（两页不重叠、连打 3 次描述一致）全部 200 且描述非空。
+
+### 2.5 36 个实体一条提及边都不挂 `✅ 已修`
+
+- **发现方式**：2.4 的 API 验收里 `/kg/overview` 有 36 个实体 `description=null`，追下去发现它们**没有任何 MENTIONS 边**（不是描述丢了，是实体本身悬空）。
+- **为什么会存在**：`buildGraph` 只在写 MENTIONS 的同时 MERGE 实体，`removeDocGraph` 也会清「不再被任何 Chunk 提及」的实体 —— 没有提及边的实体本不该存在。这批是历史 E2E 直删 PG/Neo4j 时绕过这两条路径留下的。
+- **危害**：`/kg/overview` 与 `/kg/nodes` 会把它们当正常节点列出来，名称/描述/提及数全空，用户看到一堆没有出处的孤立点；其中 25 个还挂着 32 条同样没有出处的 RELATED_TO 边（ADR 0001 要求边记 provenance，这些边对非超管本来就不可见）。
+- **修复**：
+  - `scripts/reconcile-index.mjs` 新增差集类 `orphan_entities`（判据：`NOT EXISTS { ()-[:MENTIONS]->(e) }`），`--fix` 用 `DETACH DELETE` 清掉，且删除语句里重新判一次条件（防止扫描与修复之间刚发布的新实体被误删）。
+  - 已执行：删 36 个实体 + 32 条悬空 RELATED_TO。
+- **验收**：对账从 `孤儿实体 36 个` → **0 个**；`/kg/overview` 实体 287 → **251**、空描述 36 → **0**、relatedEdges 177 → 161；`/kg/nodes` 分页仍正常。
 
 ---
 
@@ -267,4 +278,4 @@ scope: 全栈（后端 NestJS + 前端 Vue3）
 | 2026-12-04 | 建立本文件，汇总 24 条；P0 两条已修（`a5b9ce9` / `19b45b2` / `6099541`）；P2 体验 4 条本轮修复并附浏览器截图证据；额外修复上传弹窗 `categoryId is required` 假报错（`47ad06c` / `ae5d86d`） |
 | 2026-12-04 | 更正：`verify-guard` 取代 `[E2E] 已归档制度-v1` 成为「已归档残留」对象；3 篇缺索引根因由「MQ 丢消息」更正为 `parseState=pending` 被管线按设计跳过 |
 | 2026-12-04 | P2 体验 4 条全部完成，共 19 张截图存 `docs/engineering/evidence/2026-12-04-p2/`（含 3 张终态回归：`z-final-*`）；验证期间产生的 5 篇测试文档已在 PG/Mongo/ES/Neo4j 四处清理，未删文档回到 16 篇基线 |
-| 2026-12-04 | **P1 四条收口**。2.4 改确定性取最新（新文件 `kg/latest-description.ts` + `MENTIONS.updated_at` + 源码守卫测试，全量 38 suites/354 tests 绿，287 实体实跑比对 0 差异）；2.2 存量 12 篇残留用 `reconcile-index --fix` 清空、复跑差集 0；2.3 实测 297/297 有描述、实体节点残留 0；2.1 判据对齐后 `missing_*` 永久误报消除（三篇空正文夹具按 §7 边界保留）。进度表 P1 由 1/3 未修更正为 4/4，合计 21 已修 / 1 待修 |
+| 2026-12-04 | **P1 收口（新增 2.5，共 5 条全修）**。2.4 改确定性取最新（新文件 `kg/latest-description.ts` + `MENTIONS.updated_at` + 源码守卫测试，全量 38 suites/354 tests 绿，287 实体实跑比对 0 差异，API 侧 `/kg/search` `/kg/overview` `/kg/nodes` 全 200）；2.2 存量 12 篇残留用 `reconcile-index --fix` 清空、复跑差集 0；2.3 实测 297/297 有描述、实体节点残留 0；2.1 判据对齐后 `missing_*` 永久误报消除（三篇空正文夹具按 §7 边界保留）；**新增 2.5**：`/kg/overview` 里 36 个空描述实体查明是「无任何 MENTIONS 边」的悬空节点，对账脚本补 `orphan_entities` 差集类并清掉（实体 287 → 251、relatedEdges 177 → 161、空描述 36 → 0）。进度表 P1 更正为 5/5 |

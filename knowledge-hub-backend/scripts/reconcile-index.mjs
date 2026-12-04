@@ -23,6 +23,7 @@
  * | stale_fields (layer=doc) | kh_document 的 title/team_id/is_public/status/author_id 与 PG 不一致 | 部分更新（不碰正文） |
  * | stale_fields (layer=graph) | Neo4j Document 节点同名字段与 PG 不一致 | SET 字段 |
  * | orphan_chunks | Neo4j 里有 Chunk 没有 HAS_CHUNK 父文档 | 删该 Chunk 及其 MENTIONS 边 |
+ * | orphan_entities | Neo4j 里有 Entity 一条 MENTIONS 边都不挂 | 删该实体及其 RELATED_TO 边 |
  *
  * `orphan_chunks` 的由来（工单 34）：45 个 Chunk 里曾有 20 个没有父文档，
  * 它们的 MENTIONS 边仍然算进图谱（388 条），是膨胀与潜在串味的来源。
@@ -251,6 +252,36 @@ async function main() {
     });
   }
 
+  /**
+   * 孤儿实体：一个 MENTIONS 边都不挂的 Entity 节点。
+   *
+   * `buildGraph` 只在写 MENTIONS 的同时 MERGE 实体，`removeDocGraph` 也会清掉
+   * 「不再被任何 Chunk 提及」的实体 —— 所以**没有 MENTIONS 边的实体本不该存在**。
+   * 出现就说明走过绕过这两条路径的清理（历史 E2E 直删 PG/Neo4j），实测 36 个。
+   *
+   * 危害不是「占内存」：`/kg/overview` 与 `/kg/nodes` 会把这些节点列出来，
+   * 描述、提及数全是空，用户看到一堆没有出处的孤立点。
+   */
+  const orphanEntityRows = (
+    await session.run(
+      `MATCH (e:Entity)
+       WHERE NOT EXISTS { ()-[:MENTIONS]->(e) }
+       OPTIONAL MATCH (e)-[r:RELATED_TO]-()
+       RETURN count(DISTINCT e) AS entities, count(r) AS rels`,
+    )
+  ).records[0];
+  const orphanEntityCount = Number(orphanEntityRows?.get('entities') ?? 0);
+  const orphanEntityRels = Number(orphanEntityRows?.get('rels') ?? 0);
+  if (orphanEntityCount > 0) {
+    findings.push({
+      type: 'orphan_entities',
+      docId: '-',
+      title: `${orphanEntityCount} 个实体无任何 MENTIONS 边（其中 ${orphanEntityRels} 条 RELATED_TO 边挂在它们身上）`,
+      entities: orphanEntityCount,
+      rels: orphanEntityRels,
+    });
+  }
+
   await session.close();
   await driver.close();
 
@@ -273,7 +304,8 @@ async function main() {
     : 0;
   console.log(
     `对账完成：文档 ${docs.length} 篇，差集 ${findings.length} 条` +
-      `（stale 分层 ${staleByLayer.join(' ')}；孤儿 Chunk ${orphanTotal} 个` +
+      `（stale 分层 ${staleByLayer.join(' ')}；孤儿 Chunk ${orphanTotal} 个；` +
+      `孤儿实体 ${orphanEntityCount} 个` +
       `${bodyChecked ? `；空正文已发布 ${emptyBodyPublished} 篇（不计 missing_*）` : ''}）`,
   );
   for (const [type, n] of Object.entries(summary)) console.log(`  ${type}: ${n}`);
@@ -424,6 +456,32 @@ async function main() {
     await s.close();
     await d.close();
     console.log(`修复 orphan_chunks docId=${f.docId} → 已删除 ${deleted} 个孤儿 Chunk`);
+  }
+
+  /**
+   * 孤儿实体修复：删掉「一个 MENTIONS 边都不挂」的 Entity 节点。
+   *
+   * 判据在删除语句里重新判一次（不是照着刚才的计数删），
+   * 这样即使扫描到修复之间有人发布了文档，也不会误删刚挂上边的实体。
+   * DETACH DELETE 会连带删掉它们身上的 RELATED_TO —— 那些边同样没有出处
+   * （ADR 0001 要求边记 provenance，这些边本来对非超管就不可见）。
+   */
+  for (const f of findings.filter((x) => x.type === 'orphan_entities')) {
+    const d = neo4j.driver(
+      process.env.NEO4J_URI || 'bolt://127.0.0.1:7687',
+      neo4j.auth.basic(process.env.NEO4J_USER || 'neo4j', process.env.NEO4J_PASSWORD || ''),
+    );
+    const s = d.session();
+    const r = await s.run(
+      `MATCH (e:Entity)
+       WHERE NOT EXISTS { ()-[:MENTIONS]->(e) }
+       DETACH DELETE e
+       RETURN count(*) AS deleted`,
+    );
+    const deleted = Number(r.records[0]?.get('deleted') ?? 0);
+    await s.close();
+    await d.close();
+    console.log(`修复 orphan_entities → 已删除 ${deleted} 个无提及边的实体`);
   }
 
   for (const f of findings.filter((x) => x.type === 'missing_in_es_doc')) {
