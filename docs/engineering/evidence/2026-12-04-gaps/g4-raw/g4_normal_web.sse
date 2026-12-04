@@ -1,0 +1,222 @@
+data: {"type":"start","data":{"messageId":"msg_1796371803268"}}
+
+data: {"type":"data-session","data":{"sessionId":"7534529439770611712"}}
+
+data: {"type":"data-status","data":{"stage":"plan","text":"识别意图..."}}
+
+data: {"type":"data-plan","data":{"intent":"web","suggestedTerms":["人工智能","重大新闻","最新进展"]}}
+
+data: {"type":"data-status","data":{"stage":"plan","text":"意图：联网 · 聚焦查询：人工智能 重大新闻 最新进展"}}
+
+data: {"type":"data-status","data":{"stage":"memory","text":"回忆相关记忆..."}}
+
+data: {"type":"data-memory","data":{"memories":[{"layer":"user","text":"用户希望助手在回答前先给出结论"},{"layer":"user","text":"用户所在团队涉及高炉工艺"}]}}
+
+data: {"type":"start-step","data":{"step":1}}
+
+data: {"type":"text-start","data":{"id":"text_1"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"正在"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"为您"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"搜索"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"最近"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"人工智能领域的重大新闻……"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"\n\n"}}
+
+data: {"type":"text-end","data":{"id":"text_1"}}
+
+data: {"type":"data-status","data":{"stage":"web","text":"正在搜索网页..."}}
+
+data: {"type":"data-web-search","data":{"query":"人工智能 2024年 重大新闻","results":[{"title":"2024年最大的人工智能进展 | Ithy","url":"https://ithy.com/article/2024-ai-major-advancements-1b5o6mah"},{"title":"2024年AI领域10大影响力事件_2024年 人工智能 标志性事件-CSDN博客","url":"https://blog.csdn.net/2501_91883294/article/details/149506215"},{"title":"2024年我国取得的10大AI领域的成就_技术_应用_人工智能","url":"https://www.sohu.com/a/840928020_121846117"},{"title":"触摸AI发展新脉动——2024世界人工智能大会观察_中央网络安全和信息化委员会办公室","url":"https://www.cac.gov.cn/2024-07/08/c_1722119036798065.htm"},{"title":"2024人工智能报告｜一文迅速了解今年的AI界都发生了什么？ - Feishu Docs","url":"https://docs.feishu.cn/v/wiki/Ix2IwdEYJibdRZk5SzhcxxcCnLc/ad"}]}}
+
+data: {"type":"data-surface","data":{"surface":{"surfaceId":"s_mx8pe8gm_1","root":"root","nodes":{"root":{"type":"stack","props":{"gap":8},"children":["links"]},"links":{"type":"webLinks","props":{"query":"人工智能 2024年 重大新闻","results":[{"title":"2024年最大的人工智能进展 | Ithy","url":"https://ithy.com/article/2024-ai-major-advancements-1b5o6mah"},{"title":"2024年AI领域10大影响力事件_2024年 人工智能 标志性事件-CSDN博客","url":"https://blog.csdn.net/2501_91883294/article/details/149506215"},{"title":"2024年我国取得的10大AI领域的成就_技术_应用_人工智能","url":"https://www.sohu.com/a/840928020_121846117"},{"title":"触摸AI发展新脉动——2024世界人工智能大会观察_中央网络安全和信息化委员会办公室","url":"https://www.cac.gov.cn/2024-07/08/c_1722119036798065.htm"},{"title":"2024人工智能报告｜一文迅速了解今年的AI界都发生了什么？ - Feishu Docs","url":"https://docs.feishu.cn/v/wiki/Ix2IwdEYJibdRZk5SzhcxxcCnLc/ad"}]},"children":[]}}}}}
+
+data: {"type":"start-step","data":{"step":2}}
+
+data: {"type":"text-start","data":{"id":"text_2"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"以下是"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"2"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"024"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"年人"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"工智能领域的几"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"项重大新闻与"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"进展：\n\n- **S"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"ora模型发布**：Open"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"AI推出的Sora模型实现了"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"根据文本指令生成"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"连贯、逼"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"真视频的能力，不仅"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"提升了文生视频"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"质量，还展现出"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"对物理世界规则"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"的理解，标志着生成"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"式AI从语言"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"、图像扩展到"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"视频模态的“"}}
+
+: ping
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"涌现”能力突破"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":" [W2]。"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"\n\n- **多模态与"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"生成式AI加速"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"落地**：G"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"PT-4o等"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"模型推动多模态"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"交互成熟，广泛"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"应用于创意产业（"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"如短视频、电影"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"剪辑、游戏设计"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"）和教育领域"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"；国内大模型如百度"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"文心一言、商"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"汤日日新也"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"已从“能"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"说会写”迈向“"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"能做事”，支持"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"作诗、设计"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"、车载/机"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"载部署等场景"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":" [W1]"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"[W4]。\n\n-"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":" **人形机器人"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"与具身智能爆发"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"**：在202"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"4世界人工智能大会上，1"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"8款人形机器人集中"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"亮相，多家企业展示"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"可跳舞、可执行"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"任务的“具身智能"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"本体”；e"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"VTOL（电动"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"垂直起降飞行器）"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"等AI驱动硬件"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"真机参展，"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"体现AI从软件"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"向物理世界深度"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"延伸 [W4"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"]。\n\n- **"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"AI赋能国家重大工程"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"**：我国AI技术"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"深度支撑航天任务"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"，例如AI微"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"波雷达保障天"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"舟飞船与空间"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"站精准对接；"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"祝融号火星车"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"搭载AI探测系统"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"，实现火星地"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"表多光谱、"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"高分辨率自主探测 [W"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"3]。\n\n- **全球"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"AI治理提速**：2"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"024年多"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"国加快AI监管"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"框架建设，强调"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"安全、可信与商业化"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"平衡；世界知识产权组织报告显示"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"，2014–"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"2023年中国"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"生成式AI相关"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"专利数量显著增长，"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"反映创新与制度"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"协同推进 [W1"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"][W4]。"}}
+
+data: {"type":"text-end","data":{"id":"text_2"}}
+
+data: {"type":"data-sources","data":{"sources":[{"index":1,"kind":"web","title":"2024年最大的人工智能进展 | Ithy — ithy.com","url":"https://ithy.com/article/2024-ai-major-advancements-1b5o6mah","excerpt":"artificial intelligence technologies\n\n## 关键要点\n\n- 生成式AI与多模态技术的成熟：AI在处理多种媒体形式上实现突破性进展，广泛应用于各行业。\n- AI基础设施的升级与量子计算结合：专用芯片和量子","heading":null},{"index":2,"kind":"web","title":"2024年AI领域10大影响力事件_2024年 人工智能 标志性事件-CSDN博客 — blog.csdn.net","url":"https://blog.csdn.net/2501_91883294/article/details/149506215","excerpt":"OpenAI发布的Sora模型标志着人工智能领域，尤其是生成式AI（AIGC）的一个重大进步。Sora作为一个能够根据文本指令生成连贯且逼真视频的AI工具，不仅提升了文生视频的质量和连贯性，还展示了对现实世界物理规则的理解能力。这一技术突破","heading":null},{"index":3,"kind":"web","title":"2024年我国取得的10大AI领域的成就_技术_应用_人工智能 — www.sohu.com","url":"https://www.sohu.com/a/840928020_121846117","excerpt":"2024年，我国在人工智能（AI）领域取得了诸多令人瞩目的成就。这些成就不仅推动了我国科技的飞速发展，也为全球AI技术的进步和应用树立了新的标杆。以下是2024年我国在AI领域取得的十大重要成就。\n\n一、AI技术助力航天探索\n\n2024年，","heading":null},{"index":4,"kind":"web","title":"触摸AI发展新脉动——2024世界人工智能大会观察_中央网络安全和信息化委员会办公室 — www.cac.gov.cn","url":"https://www.cac.gov.cn/2024-07/08/c_1722119036798065.htm","excerpt":"7月4日，在2024世界人工智能大会上，一组人形机器人在展览入口处进行集中展示。新华社记者 方喆 摄\n\n展厅门口，18款人形机器人或站或行，颇为壮观。电动垂直起降飞行器eVTOL等“造机新势力”把真机搬到现场，可载货或载人；百度文心一言、商","heading":null}]}}
+
+data: {"type":"finish","data":{"messageId":"msg_1796371803268","suggestions":[],"traceId":"2ee370e81f36c3a6703cb283552c3074"}}
+
+data: {"type":"data-suggestions","data":{"messageId":"msg_1796371803268","suggestions":["Sora模型目前开放使用了吗？","GPT-4o和Sora技术原理有何不同？","中国哪些人形机器人已商用落地？","AI在航天中具体如何实现自主健康监测？","2024年全球主要AI监管政策有哪些？","具身智能与传统机器人的核心区别是什么？"]}}
+

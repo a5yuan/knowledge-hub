@@ -1,0 +1,60 @@
+data: {"type":"start","data":{"messageId":"msg_1796371651806"}}
+
+data: {"type":"data-session","data":{"sessionId":"7534528804610379776"}}
+
+data: {"type":"data-status","data":{"stage":"plan","text":"识别意图..."}}
+
+data: {"type":"data-plan","data":{"intent":"web","suggestedTerms":["人工智能","重大新闻","最新进展"]}}
+
+data: {"type":"data-status","data":{"stage":"plan","text":"意图：联网 · 聚焦查询：人工智能 重大新闻 最新进展"}}
+
+data: {"type":"data-status","data":{"stage":"memory","text":"回忆相关记忆..."}}
+
+data: {"type":"data-memory","data":{"memories":[{"layer":"user","text":"用户希望助手在回答前先给出结论"},{"layer":"user","text":"用户所在团队涉及高炉工艺"}]}}
+
+data: {"type":"start-step","data":{"step":1}}
+
+data: {"type":"text-start","data":{"id":"text_1"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"正在"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"为您"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"搜索"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"最近"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"人工智能领域的重大新闻……"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"\n\n"}}
+
+data: {"type":"text-end","data":{"id":"text_1"}}
+
+data: {"type":"data-tool-denial","data":{"tool":"web_search","available":false,"reason":"budget_total","budget_remaining":{"total":0,"rewrite":1,"web":1,"graph":1},"remediation":"本轮工具调用预算已用尽（上限 0 次），请立即基于已有资料作答","step":1}}
+
+data: {"type":"start-step","data":{"step":2}}
+
+data: {"type":"text-start","data":{"id":"text_2"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"当前"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"无法"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"获取"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"公网"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"信息，因此无法提供"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"最近人工智能领域的重大"}}
+
+data: {"type":"text-delta","data":{"id":"text_2","delta":"新闻。"}}
+
+data: {"type":"text-end","data":{"id":"text_2"}}
+
+data: {"type":"data-sources","data":{"sources":[]}}
+
+data: {"type":"finish","data":{"messageId":"msg_1796371651806","suggestions":[],"traceId":"df84d0626e879481e85402b26ca1f9d4"}}
+
+data: {"type":"data-suggestions","data":{"messageId":"msg_1796371651806","suggestions":["2024年AI领域有哪些突破性技术？","最近有哪些AI大模型发布？","AI监管政策有哪些新动向？","AI在医疗领域有何新进展？","AI芯片最新研发成果有哪些？","生成式AI有哪些重要应用落地？"]}}
+

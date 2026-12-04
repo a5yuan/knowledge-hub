@@ -31,6 +31,7 @@ import { safeDomain } from './tools/utils';
 import { EXCERPT_LEN, KNOWLEDGE_CONTENT_SLICE } from './tools/constants';
 import type { ToolDeps } from './tools/types';
 import { buildToolDenial, TOOL_BUDGET_LIMITS } from './tool-denial';
+import { shouldAccumulateTurnText } from './answer-assembly';
 import {
   CitationStreamFilter,
   findInvalidCitations,
@@ -644,7 +645,11 @@ export class AiAgentService {
         if (reasoningOpened)
           this.emit(res, 'reasoning-end', { id: `reasoning_${reasoningSeq}` });
         if (textOpened) this.emit(res, 'text-end', { id: `text_${textSeq}` });
-        answer += content;
+        /**
+         * 工单 4.6：**不能在这里无条件累积** —— 此时还不知道本步 tool_call 会不会被拒。
+         * 累积推迟到本步末尾（拿到 `deniedCount` 之后），纯拒绝轮的旁白不进 answer。
+         * 事件流里的 text-delta 已照常发出（前端已渲染，不回溯撤销）。
+         */
         // 每步单独记一条：Agent 循环一轮里有工具调用时会产生多步，合并会丢掉「多轮检索贵在哪」
         if (stepUsage) {
           this.tracing.recordUsage('answer', {
@@ -656,6 +661,7 @@ export class AiAgentService {
 
         // 无工具调用 → 最终回答，结束循环
         if (toolCalls.size === 0) {
+          answer += content;
           messages.push(new AIMessage(content));
           break;
         }
@@ -850,8 +856,23 @@ export class AiAgentService {
         // （工单 22：原实现是 break，但那样刚 push 的拒绝 ToolMessage 不会再有模型调用去消费，
         //   该轮 content 为空时会触发「本次回答未生成内容」兜底）
         const callCount = aiWithTools.tool_calls?.length ?? 0;
-        if (callCount > 0 && deniedCount === callCount) {
+        const pureRejection = callCount > 0 && deniedCount === callCount;
+        if (pureRejection) {
           denyToolsNextRound = true;
+        }
+        /**
+         * 工单 4.6：本步文本是否并入 answer。
+         *
+         * 纯拒绝轮里模型的 content 是「我将检索…」这类**打算做什么**的旁白 ——
+         * 这一轮没有任何资料进来，把它拼进最终答案只会让回答开头挂一句没头没尾的话。
+         * 判据与上面置 `denyToolsNextRound` 的完全同源（同一处 `pureRejection`），
+         * 不另造一套定义。边界：
+         * - 只影响 `answer`（落库 / 用户最终看到的答案）；已发出的 text-delta 不撤回
+         * - 最终回答轮（无 tool_call）在上方已累积并 break，走不到这里
+         * - 部分被拒 / 全部成功的轮次照常累积（模型确实拿到了资料、文本是真回答的一部分）
+         */
+        if (shouldAccumulateTurnText(callCount, deniedCount)) {
+          answer += content;
         }
       }
 
