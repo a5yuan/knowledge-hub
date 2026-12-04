@@ -1,0 +1,223 @@
+---
+status: current
+updated: 2026-12-04
+scope: 全栈（后端 NestJS + 前端 Vue3）
+---
+
+# 需求与缺陷清单（2026-12-04 快照）
+
+> 本文件是「待开发 / 待修」需求的唯一汇总入口，取代此前分散在对话里的临时清单。
+> 每条都带**可复现证据**（文件行号、实测数字、提交 hash）。修完不删行，改状态并补证据。
+>
+> 状态图例：`✅ 已修` / `🔧 修中` / `⬜ 待修` / `❓ 待决策` / `🚫 明确不修`
+
+---
+
+## 0. 本轮进度速览
+
+| 组 | 总数 | ✅ 已修 | ⬜ 待修 | ❓/🚫 |
+|---|---|---|---|---|
+| P0 安全与正确性 | 2 | 2 | 0 | 0 |
+| P1 数据正确性 | 4 | 1 | 3 | 0 |
+| P2 体验 | 4 | **4** | 0 | 0 |
+| 功能缺口 | 6 | 0 | 6 | 0 |
+| 工程债 | 6 | 0 | 6 | 0 |
+| 待决策 | 2 | 0 | 0 | 2 |
+| **合计** | **24** | **7** | **15** | **2** |
+
+---
+
+## 1. P0 安全与正确性
+
+### 1.1 署名字段可被伪造 `✅ 已修`
+
+- **原问题**：`author_id` / `create_by` 直接取自请求体（`document.service.ts` update 第 117 行同款），任何登录用户可替他人署名，从而绕过「仅作者可见」这条可见性规则。
+- **修复**：
+  - `a5b9ce9` 新增 `kh_document.operated_by` 列（BIGINT，`idx_kh_document_operated_by`），线上回填 42 行。
+  - `19b45b2` 非 admin 传他人署名 → 403；代传目标用户不存在 → 400；`PATCH` 接入同一套校验。
+- **语义定案**：`author_id` = 被署名作者（决定可见性）、`create_by` = 创建人（强制取 token）、`operated_by` = 真实操作人（仅审计）。
+- **测试**：26/223 → 27/244 全绿。
+
+### 1.2 两套时钟未统一 `✅ 已修`
+
+- **原问题**：`utcLiteral` / `localLiteral` 在 `stats.service.ts` 还有 5 个调用点，DB 默认写 UTC 字面、应用 `new Date()` 写本地字面，同一张表里混着两种时钟。
+- **修复**：`6099541` 一条 `ALTER TABLE ... TYPE timestamptz USING ... AT TIME ZONE` 走捷径，33 列全部转 `timestamptz`；`init.sql` 裸 `TIMESTAMP` 归零；`grep -rE "utcLiteral|localLiteral"` 零命中。
+- **验收**：27/244 无回归。备份 `work/pg-before-tz.sql`（1.9 MB）保留。
+- **遗留**：`kh_announcement.publish_time` 实测按 UTC 落库，与工单「业务日期」语义相反 —— 见 §6.2。
+
+---
+
+## 2. P1 数据正确性
+
+### 2.1 3 篇已发布文档缺索引 `⬜ 待修`
+
+- **对象**：`[E2E] 预算审批流程-v1`、`[E2E] 全员公告-v1`、`[E2E] 张三私有笔记-v1`
+- **根因（已定位）**：三篇的 `parseState=pending`，从未被解析就发布了；管线按设计跳过非 `success` 的文档，所以 chunks=0、doc 快照各 1。
+- **不是** MQ 丢消息 —— 这条曾被误判。
+- **修法**：对账脚本判据对齐管线（正文非空 + `parse_state=success`），或对三篇强制重投解析。
+
+### 2.2 1 篇已归档文档仍有残留 `⬜ 待修`
+
+- **当前对象**：`verify-guard`（`status=1` 但 `deleted=true`），chunks=18、doc=1。
+- **原对象** `[E2E] 已归档制度-v1` 已被清理替换。
+- **根因线索**：已归档那篇的 ES 快照 `created_at` 是 02:22:37.325，归档日志是 02:22:36.650 —— **快照是归档之后才建出来的**，`_version=1`、`status=1`。
+- **修法**：索引快照写入改 fail-closed（写前查 PG 当前 status/deleted）。
+
+### 2.3 17 条 MENTIONS 描述仍为 null `⬜ 待修`
+
+- MENTIONS 总 276 条，17 条无描述（旧文档未重建，对比 224 条有描述）。
+- ADR 0001 §3 规定实体描述必须来自可见 `MENTIONS` 边，不能取实体节点的全局字段。
+
+### 2.4 `last(collect())` 描述顺序不确定 `⬜ 待修`
+
+- 4 处：`kg.service.ts:350 / 417 / 511 / 687`。
+- `collect()` 不保证顺序，`last()` 取到的可能不是最新一条。
+- **修法**：改用 `ORDER BY` 或在应用层按时间戳取最大值。
+
+---
+
+## 3. P2 体验 `✅ 4/4 已修`
+
+> 本轮（2026-12-04）集中修复，由 4 个子 agent 并行/串行完成，每项均带**真实浏览器截图证据**（Chrome 无头驱动 + 真实后端数据）。
+> 证据目录：`docs/engineering/evidence/2026-12-04-p2/`
+
+### 3.1 Element Plus 无中文包 `✅ 已修`
+
+- **原问题**：`main.ts` 里 `app.use(ElementPlus)` 没有 `locale`，分页显示 `10/page` / `Go to`，日期选择器英文月份/星期。
+- **修前证据**：`grep -n "locale\|zhCn" src/main.ts` → 无匹配；截图 `00-selftest.png` 中分页为 `10/page`。
+- **修法**：引入 `element-plus/es/locale/lang/zh-cn`，`app.use(ElementPlus, { locale: zhCn })`。日期面板的月份/星期取自语言包本身（`el.datepicker.month*` / `el.datepicker.weeks.*`），不经 dayjs，故未引入 dayjs locale。
+- **证据**：
+  - `p2-1-locale-a-documents-pagination.png` —— 分页变为 `10条/页` / `前往 ... 页`
+  - `p2-1-locale-b-date-picker.png` —— 日期面板 `2026 年 12 月` / `2027 年 1 月`，表头 `日 一 二 三 四 五 六`
+  - 说明：真实后端模式下日期范围控件按设计 `disabled`（后端 `SearchQueryDto` 不支持日期范围），取证时临时解除 `disabled` 展开面板，面板仍是产品组件 + 真实语言包渲染。
+
+### 3.2 文档列表 2s 轮询清勾选 `✅ 已修`
+
+- **原问题**：`documents/Index.vue` 的 `setInterval(() => fetchList({ silent: true }), 2000)`，而 `fetchList` 末尾无条件 `selected.value = []` —— 只要列表里有 `pending`/`processing` 文档，每 2 秒把批量勾选全部清空。
+- **附带问题**：无请求序号，慢响应可能覆盖翻页后的新结果。
+- **修法**：
+  - `silent` 轮询时先按 `id` 抓勾选快照，换完 `list` 后 `nextTick` 用 `toggleRowSelection` 把仍存在的行重新勾上；已消失的行自然落选
+  - 非 silent（切分区/筛选/翻页/改条数/刷新/排序）仍走 `clearSelection()` 清空 —— 这是正确行为
+  - `el-table` 补 `row-key="id"`（跨刷新认行的前提）
+  - 加 `reqSeq` 自增序号：`seq !== reqSeq` 的响应整份丢弃，不写列表、不碰 loading、不弹错误
+- **证据**：
+  - `p2-2-polling-a-selection-kept.png` —— 勾选 2 行后等 6 秒（期间列表请求 3 次，真实轮询中），仍是「已选 2 项」，第一行解析状态「解析中」
+  - `p2-2-polling-b-manual-refresh-clears.png` —— 点刷新后勾选归 0、批量条消失，未改过头
+- **验证细节**：txt 走直读分支，`pending` 窗口 <1s 不足以触发轮询，故改用 PDF（MinerU 云端 `running` 约 13–14s）构造真实轮询场景。
+
+### 3.3 零响应式断点 `✅ 已修`
+
+- **原问题**：全仓 `@media` 数量实测 **0**；AI 问答页三栏最小宽度 1000px+，窄屏横向溢出。
+- **根因**：`MainLayout` 的 `el-menu` 未设 `:ellipsis="false"`，菜单项不收缩，把 header 顶到 **1250px**，这是全站 375/768 溢出的源头。
+- **修法**：断点定 768 / 1024 两档。
+  - `index.css`：`:focus-visible` 焦点环、`.skip-link`、`.sr-only`、媒体查询分组约定；`img/video/canvas/svg/iframe` 兜底 `max-width: 100%`
+  - `MainLayout`：≤1024 顶部菜单横向滚动；≤768 收进 `el-drawer` + 汉堡按钮
+  - `ai-qa`：≤1024 三栏→两栏；≤768 单栏，会话列表进抽屉
+  - `documents`：≤1024 侧栏 200→168；≤768 侧栏整行堆叠、筛选项自适应；表格容器横向滚动（不动 template）
+  - `dashboard`：统计卡改 `repeat(auto-fit, minmax(220px, 1fr))`
+  - `knowledge-graph` / `admin/*` / `search` / `profile` / `documents/Reviews`：各自的堆叠与换行
+- **证据**（每张都实测 `documentElement` 与 `.layout-main` 两层 overflow）：
+
+  | 截图 | 视口 | overflow |
+  |---|---|---|
+  | `p2-3-responsive-a-documents-375.png` | 375 | 0 / 0 |
+  | `p2-3-responsive-b-documents-768.png` | 768 | 0 / 0 |
+  | `p2-3-responsive-c-aiqa-375.png` | 375 | 0 / 0 |
+  | `p2-3-responsive-d-aiqa-1440.png` | 1440 | 0 / 0 |
+  | `p2-3-responsive-e-dashboard-375.png` | 375 | 0 / 0 |
+  | `p2-3-responsive-f-desktop-1440-documents.png` | 1440 | 0 / 0（对照 `00-selftest.png` 无回归） |
+
+  附加：`g-kg-375` / `k-reviews-375` 修前是**假合格**（页面级 0，但 `.layout-main` 内 649 / 73），已修到 0；13 个路由 × 4 个宽度全部 `doc=0 且 inner=0`。
+
+### 3.4 零无障碍 `✅ 已修`
+
+- **原问题**：全仓 `aria-*` 属性实测 **0**；图标按钮无 `aria-label`、表单控件未关联 label、表格无 `aria-sort`、无 skip link、焦点环被 reset 掉。
+- **修法**（增量补充，未回退其它改动）：
+  - `index.css`：`:focus-visible` 全局焦点环（Element Plus 内部节点用 `!important` 夺回被 `outline:none` 吃掉的部分）、`.skip-link`、`.sr-only`
+  - `MainLayout`：skip link → `#main-content`；`<nav aria-label="主导航">`；汉堡 `aria-expanded` / `aria-controls` / 动态 `aria-label`；铃铛 `role="status" aria-live="polite"` + `.sr-only` 文案；抽屉 `aria-label`
+  - `documents`：侧栏分区改真 `<button aria-pressed>`；搜索/筛选补 `aria-label`；表格 `aria-label`；行操作图标按钮 `aria-label` 带文档标题；`aria-sort` 用 `label-class-name` 定位后补写；列表状态 `.sr-only aria-live`
+  - `components`：`VChart` 加 `ariaLabel` prop → `role="img"`（ECharts 画在 canvas 上，读屏器原本拿到空白）；编辑器撤销/重做、图谱缩放补 `aria-label`
+  - `admin/*` 7 张表补 `aria-label`；`knowledge-graph` 与 `admin/Layout` 的内层 `<main>` 降级为 `<section>`（避免双 main 地标）
+  - 动态播报：搜索结果条数、AI 流式阶段（只播「正在生成回答」+ `aria-busy`，不逐 token）、预览页解析状态
+- **证据**：
+
+  | 指标 | 改前 | 改后 |
+  |---|---|---|
+  | `[aria-label]` | 21（全部来自 EP 内部） | **65** |
+  | `[role]` | 104 | 105 |
+  | `[aria-sort]` | 0 | 1 |
+  | `[aria-live]` | 0 | 2 |
+
+  截图：
+  - `p2-4-a11y-a-skiplink-focus.png` —— Tab 一次后「跳到主内容」真实聚焦可见
+  - `p2-4-a11y-b-focus-visible.png` —— 焦点环落在导航项，`outline: solid 3px rgb(26,102,255)`
+  - `p2-4-a11y-c-aria-inventory.png` —— 只读检测浮层，数字为当前 DOM 现查
+  - `p2-4-a11y-d-nav-drawer-keyboard.png` —— 375 宽键盘开抽屉，`aria-expanded=true` 可见
+
+- **已知未覆盖**（记录，不阻塞）：`el-upload` 拖拽区是带 click 的 div，键盘不可达且入口 input 由 EP 内部渲染，改它需动 EP 内部或自造 dropzone；`el-avatar` 的 `alt` 在无 `src` 的 icon 插槽形态下是 no-op，等接真实头像 URL 才生效。
+
+---
+
+## 4. 功能缺口（工单里明确列的，尚未验证或实现）
+
+| # | 缺口 | 出处 | 状态 |
+|---|---|---|---|
+| 4.1 | **C4 浏览器实测没做** | 回归一直 SKIP | ⬜ |
+| 4.2 | **导出 / 批量操作可见性未验** | 31 号工单风险节 | ⬜ |
+| 4.3 | **统计 / 操作日志 / 公告页是否泄露标题未验** | 31 号工单风险节；`announcement.service.ts:42-43` 只过滤 `deleted`，无可见性条件 | ⬜ |
+| 4.4 | **eval 五条缺口** | 成本零采集、降级零验证、预算未触顶、引用编号自更正、rerank A/B 无留档 | ⬜ |
+| 4.5 | 抽取召回率极不均衡 | 26 号工单，各文档 mentions 从 0 到 427，制度类文档 0 实体进图 | ⬜ |
+| 4.6 | 被拒轮次文本并入 answer | 22 号工单 `ai-agent.service.ts:393`「这轮暴露的一个小瑕疵（未修）」 | ⬜ |
+
+---
+
+## 5. 工程债
+
+| # | 项 | 实测证据 | 状态 |
+|---|---|---|---|
+| 5.1 | 前端零测试 | 无 `test` 脚本、无 vitest/jest | ⬜ |
+| 5.2 | `ai-agent.service.ts` 1806 行 | 单方法约 700 行 | ⬜ |
+| 5.3 | 主包 1.28 MB（gzip 413 KB） | `dist/assets/index-*.js` = 1,281,119 B | ⬜ |
+| 5.4 | 无 CI / Dockerfile / Swagger / 健康检查 | 仓库内无对应文件 | ⬜ |
+| 5.5 | refresh token 无服务端吊销 | 泄露窗口 7 天 | ⬜ |
+| 5.6 | 硬编码色值 312 处、无暗色主题 | `grep` 实测 | ⬜ |
+
+---
+
+## 6. 待决策
+
+### 6.1 路由 meta 缺权限码 `❓`
+
+- `ai-qa`（AI 问答）与知识图谱两个路由没有对应的后端权限码。
+- 卡点：后端权限码表里没有这两个码，得先定产品语义（是全员可用，还是走角色分配）。
+
+### 6.2 `kh_announcement.publish_time` 语义 `❓`
+
+- 实测按 **UTC** 落库（同行配对 0.00h，写入方 SQL 用 `NOW()`），与工单 25 的「按 `Asia/Shanghai` 解释」相反。
+- 转 `timestamptz` 时是照实测走的，要改回上海语义需要单独回滚这一列。
+
+### 6.3 同名不同 type 是否合并 `🚫 暂不处理`
+
+- 当前 0 组（数据被清理过），但 `MERGE (e:Entity {name, type})` 的设计仍允许同名不同类型存在。
+- 明确不修，除非出现实际数据问题。
+
+---
+
+## 7. 明确不修（设计边界）
+
+| 项 | 为什么不修 |
+|---|---|
+| `/stats/dashboard` 全平台口径 | spec §5.4 规定大盘对全员可见，是产品决定 |
+| 标签同步草稿路径 | 影响极小 |
+| MQ 无死信队列 | 已有兜底 |
+| `create(status=1)` 绕过提审 | 是设计意图，只补索引投递不改状态机 |
+
+---
+
+## 8. 更新记录
+
+| 日期 | 变更 |
+|---|---|
+| 2026-12-04 | 建立本文件，汇总 24 条；P0 两条已修（`a5b9ce9` / `19b45b2` / `6099541`）；P2 体验 4 条本轮修复并附浏览器截图证据；额外修复上传弹窗 `categoryId is required` 假报错（`47ad06c` / `ae5d86d`） |
+| 2026-12-04 | 更正：`verify-guard` 取代 `[E2E] 已归档制度-v1` 成为「已归档残留」对象；3 篇缺索引根因由「MQ 丢消息」更正为 `parseState=pending` 被管线按设计跳过 |
+| 2026-12-04 | P2 体验 4 条全部完成，共 19 张截图存 `docs/engineering/evidence/2026-12-04-p2/`（含 3 张终态回归：`z-final-*`）；验证期间产生的 5 篇测试文档已在 PG/Mongo/ES/Neo4j 四处清理，未删文档回到 16 篇基线 |
