@@ -1,4 +1,5 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { CategoriesService } from './categories.service';
 import { CreateCategoryDto, QueryCategoryDto, UpdateCategoryDto } from './dto/category.dto';
 import { RequirePermission } from '../auth/decorators/require-permission.decorator';
@@ -10,6 +11,7 @@ import type { AuthUser } from '../auth/interfaces/auth-user.interface';
  * - 读接口仅需登录（文档编辑弹窗/搜索页筛选器都要拉分类列表）
  * - 写接口需权限码 doc:meta:category（Admin 旁路）
  */
+@ApiTags('category')
 @Controller('category')
 export class CategoryController {
   constructor(private readonly categoriesService: CategoriesService) {}

@@ -1,0 +1,41 @@
+# 构建上下文忽略清单（Dockerfile 与本文件同级）
+# 目的：镜像层缓存不被无关文件打散，且绝不把密钥/数据卷打进镜像
+
+# 依赖与构建产物（镜像内会自己装、自己编译）
+node_modules
+dist
+coverage
+
+# 环境变量与凭据 —— 绝不入镜像
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# 中间件数据卷（实测近 GB 级）
+volumes
+
+# 本地日志与临时产物
+*.log
+eslint-out.txt
+
+# 版本控制与编辑器
+.git
+.gitignore
+.gitattributes
+.vscode
+.idea
+
+# 文档与评测脚本（运行时不需要）
+doc
+README.md
+CLAUDE.md
+test
+scripts
+
+# 其它编排文件（不参与应用镜像构建）
+docker.compose.yml
+docker-compose.langfuse.yml
+init-scripts
+elasticsearch

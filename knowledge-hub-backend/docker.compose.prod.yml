@@ -1,0 +1,88 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# 生产编排：应用（backend + frontend）+ 全部中间件
+#
+# 为什么不改 docker.compose.yml：那份是**开发在用**的中间件栈（暴露了 5432/9200/7474
+# 等端口、挂了 pgAdmin/Kibana 面板），开发机上正跑着。这里用 `include` 复用它，
+# 只额外叠加两个应用服务和生产侧的差异配置，互不影响。
+#
+# 用法（在 knowledge-hub-backend/ 下执行）：
+#   docker compose -f docker.compose.prod.yml up -d --build
+#
+# 前置：
+#   1) 同目录有 .env（后端运行期配置，见 .env.example）。**不要**把 .env 打进镜像，
+#      这里用 env_file 注入。
+#   2) 前端 nginx 的 upstream 写的是服务名 `backend` / `rustfs`，与下面保持一致。
+# ─────────────────────────────────────────────────────────────────────────────
+include:
+  - docker.compose.yml
+
+services:
+  # ── 后端应用 ───────────────────────────────────────────────────────────────
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: knowledge-hub-backend:latest
+    container_name: knowledge_hub_backend
+    restart: unless-stopped
+    # 生产环境：关闭 Swagger（除非显式 ENABLE_SWAGGER=true），
+    # 并把依赖地址指向 compose 服务名而非 localhost
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      MONGO_URI: mongodb://mongo_user:${MONGO_PASSWORD}@mongodb:27017/knowledge_hub?authSource=admin
+      ES_NODE: http://es:9200
+      NEO4J_URI: bolt://neo4j:7687
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
+      RUSTFS_ENDPOINT: http://rustfs:9000
+    # 其余业务配置（JWT_SECRET、OPENAI_API_KEY、邮件等）从 .env 读，不写进 compose
+    env_file:
+      - .env
+    ports:
+      - "3000:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mongodb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      es:
+        condition: service_started
+      neo4j:
+        condition: service_started
+    healthcheck:
+      # 与镜像内 HEALTHCHECK 一致：存活探针，不查依赖
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:3000/health/live || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+
+  # ── 前端静态站点 ───────────────────────────────────────────────────────────
+  frontend:
+    build:
+      context: ../knowledge-hub-front
+      dockerfile: Dockerfile
+    image: knowledge-hub-front:latest
+    container_name: knowledge_hub_frontend
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+    depends_on:
+      backend:
+        condition: service_started
+      rustfs:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1/healthz || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s

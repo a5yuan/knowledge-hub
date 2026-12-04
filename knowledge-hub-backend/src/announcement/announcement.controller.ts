@@ -8,6 +8,7 @@ import {
     Post,
     Query,
 } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { AnnouncementService } from './announcement.service';
 import { CreateAnnouncementDto } from './dto/create-announcement.dto';
 import { UpdateAnnouncementDto } from './dto/update-announcement.dto';
@@ -22,6 +23,7 @@ import type { AuthUser } from '../auth/interfaces/auth-user.interface';
  * - 读接口仅需登录：大盘与公告栏都要能读，不设权限码
  * - 写接口挂 `announcement:manage`（ADMIN 经 PermissionsGuard 旁路）
  */
+@ApiTags('announcement')
 @Controller('announcement')
 export class AnnouncementController {
     constructor(private readonly announcementService: AnnouncementService) {}

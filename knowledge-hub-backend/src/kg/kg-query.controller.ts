@@ -1,4 +1,5 @@
 import { Controller, Get, Logger, Query } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { DocIndexService } from '../es/doc-index.service';
 import { KgService } from './kg.service';
 import { EdgeSearchDto, GetOverviewDto, KgSearchDto, NodeSearchDto } from './kg-query.dto';
@@ -10,6 +11,7 @@ import { TeamService } from '../team/team.service';
  * 知识图谱检索接口（对应架构图"图谱查询"）：
  * 全部用 Cypher 对节点属性做关键词匹配（toLower CONTAINS，不建索引）
  */
+@ApiTags('kg')
 @Controller('kg')
 export class KgQueryController {
   private readonly logger = new Logger(KgQueryController.name);

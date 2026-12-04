@@ -1,4 +1,5 @@
 import { Controller, Get, Query } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { StatsService } from './stats.service';
 import { QueryStatsDto } from './dto/query-stats.dto';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
@@ -12,6 +13,7 @@ import type { AuthUser } from '../auth/interfaces/auth-user.interface';
  *
  * 权限：仅需登录。大盘对全员可见（spec §5.4）；`mine` 天然只能看自己（userId 取自 token）。
  */
+@ApiTags('stats')
 @Controller('stats')
 export class StatsController {
   constructor(private readonly statsService: StatsService) {}

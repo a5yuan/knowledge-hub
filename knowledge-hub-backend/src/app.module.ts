@@ -22,6 +22,7 @@ import { AnnouncementModule } from './announcement/announcement.module';
 import { RagModule } from './rag/rag.module';
 import { AiModule } from './ai/ai.module';
 import { ObservabilityModule } from './observability/observability.module';
+import { HealthModule } from './health/health.module';
 
 @Module({
   imports: [
@@ -68,6 +69,8 @@ import { ObservabilityModule } from './observability/observability.module';
     KgModule,
     RagModule,
     AiModule,
+    // 健康检查：/health、/health/live、/health/ready（探针用，@Public）
+    HealthModule,
   ],
   controllers: [AppController],
   providers: [AppService],

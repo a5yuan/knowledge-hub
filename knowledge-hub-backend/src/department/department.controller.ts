@@ -1,4 +1,5 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { DepartmentService } from './department.service';
 import { CreateDepartmentDto } from './dto/create-department.dto';
 import { UpdateDepartmentDto } from './dto/update-department.dto';
@@ -15,6 +16,7 @@ import type { AuthUser } from '../auth/interfaces/auth-user.interface';
  * ⚠️ 路由顺序陷阱：`@Get('tree')` 必须声明在 `@Get(':id')` **之前**，
  *    否则 'tree' 会被当成 id 吞进 findOne（AGENTS.md 硬约定，/document/reviews/* 踩过同一个坑）
  */
+@ApiTags('department')
 @Controller('department')
 export class DepartmentController {
     constructor(private readonly departmentService: DepartmentService) {}

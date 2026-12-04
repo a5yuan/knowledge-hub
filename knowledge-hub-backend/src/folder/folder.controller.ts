@@ -1,4 +1,5 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { FolderService } from './folder.service';
 import { CreateFolderDto } from './dto/create-folder.dto';
 import { UpdateFolderDto } from './dto/update-folder.dto';
@@ -12,6 +13,7 @@ import type { AuthUser } from '../auth/interfaces/auth-user.interface';
  * - 仅需登录：目录操作属文档域常规能力，不进入 RBAC 收敛范围（16 号工单决策）
  * - 四路由无路径冲突（无 @Get(':id')），不需要顺序处理
  */
+@ApiTags('folder')
 @Controller('folder')
 export class FolderController {
     constructor(private readonly folderService: FolderService) {}

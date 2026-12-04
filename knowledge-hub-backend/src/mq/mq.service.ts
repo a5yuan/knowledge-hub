@@ -161,6 +161,14 @@ export class MqService implements OnModuleInit, OnModuleDestroy {
     this.logger.log(`消费者已注册 queue=${queue}`);
   }
 
+  /**
+   * 当前是否已连上 broker。
+   * 健康检查用：只读连接状态，不发 AMQP 请求，避免探针本身给 broker 增加负载。
+   */
+  isConnected(): boolean {
+    return this.connection?.isConnected() ?? false;
+  }
+
   async onModuleDestroy(): Promise<void> {
     await this.channel?.close().catch(() => undefined);
     await this.connection?.close().catch(() => undefined);

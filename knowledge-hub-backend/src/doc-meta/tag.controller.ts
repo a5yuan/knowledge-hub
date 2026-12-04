@@ -1,4 +1,5 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { TagsService } from './tags.service';
 import { CreateTagDto, QueryTagDto, UpdateTagDto } from './dto/tag.dto';
 import { RequirePermission } from '../auth/decorators/require-permission.decorator';
@@ -12,6 +13,7 @@ import type { AuthUser } from '../auth/interfaces/auth-user.interface';
  * 它是文档编写流程的一环（DocMetaFields.vue 的 allow-create 自由输入会即时创建标签），
  * 挂上权限码会让普通用户的新建文档流程直接 403。改/删才是管理动作，挂 doc:meta:tag。
  */
+@ApiTags('tag')
 @Controller('tag')
 export class TagController {
   constructor(private readonly tagsService: TagsService) {}

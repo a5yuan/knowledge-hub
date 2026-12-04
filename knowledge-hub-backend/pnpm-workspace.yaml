@@ -1,3 +1,7 @@
 allowBuilds:
   protobufjs: false
   unrs-resolver: false
+  # @nestjs/swagger → swagger-ui-express 的传递依赖，构建期会跑安装脚本（上报统计）。
+  # 显式拒绝：既避免 `pnpm install` 报 ERR_PNPM_IGNORED_BUILDS 中断，也不让依赖
+  # 在安装阶段执行任意脚本。CI 与 Docker 构建都按这份声明走。
+  '@scarf/scarf': false

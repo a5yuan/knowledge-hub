@@ -8,6 +8,7 @@ import {
     Post,
     Query,
 } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { TeamService } from './team.service';
 import { CreateTeamDto } from './dto/create-team.dto';
 import { UpdateTeamDto } from './dto/update-team.dto';
@@ -22,6 +23,7 @@ import type { AuthUser } from '../auth/interfaces/auth-user.interface';
  * - 团队 CRUD + 成员管理（增删查改）
  * - 读接口仅需登录；写接口标注 @RequirePermission（team:create/edit/delete/member，Admin 旁路）
  */
+@ApiTags('team')
 @Controller('team')
 export class TeamController {
     constructor(private readonly teamService: TeamService) {}

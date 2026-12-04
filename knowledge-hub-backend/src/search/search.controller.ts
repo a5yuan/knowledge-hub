@@ -1,4 +1,5 @@
 import { Controller, Get, Param, Query, NotFoundException } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { DocIndexService } from '../es/doc-index.service';
 import { isDocVisible } from '../es/visibility-scope';
 import { SearchQueryDto } from './search.dto';
@@ -8,6 +9,7 @@ import { TeamService } from '../team/team.service';
 import { OperationService } from '../operation/operation.service';
 
 /** 全文检索接口：对 ES 索引 kh_document 做文档级关键词检索（09 号工单：按当前用户可见性过滤） */
+@ApiTags('search')
 @Controller('search')
 export class SearchController {
   constructor(

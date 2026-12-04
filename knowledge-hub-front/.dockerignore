@@ -1,0 +1,25 @@
+# 构建上下文忽略清单（Dockerfile 与本文件同级）
+
+# 依赖与构建产物（镜像内会自己装、自己编译）
+node_modules
+dist
+dist-ssr
+coverage
+.vite-demo
+*.log
+
+# 环境变量（生产包不应带本地联调开关，如 VITE_ENABLE_MOCK=false）
+.env
+.env.*
+!.env.example
+
+# 版本控制与编辑器
+.git
+.gitignore
+.vscode
+.idea
+
+# 文档
+README.md
+CLAUDE.md
+skills-lock.json

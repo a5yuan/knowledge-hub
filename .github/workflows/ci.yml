@@ -1,0 +1,133 @@
+name: CI
+
+# 触发：推 main 与所有 PR。手写 run 便于在分支上单独验证。
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# 同一分支的新推送取消旧运行，省 runner 时间
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: '22'
+  PNPM_VERSION: '12.18.0'
+
+jobs:
+  # ── 后端：lint → 类型编译 → 单元测试 ───────────────────────────────────────
+  backend:
+    name: Backend (lint + build + test)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: knowledge-hub-backend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: knowledge-hub-backend/pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # lint 非阻塞：本仓库既有代码存在大量 eslint/prettier 问题（实测 4489 条，
+      # 其中绝大多数是 prettier 格式类），直接当门禁会让 CI 从第一天起永远红，
+      # 没人再看它。这里跑出来作为可见的待办信号，但不拦合并。
+      # 新增/改动的文件必须干净 —— 见下方 "Lint changed files" 一步（仅 PR 生效）。
+      - name: Lint (non-blocking, existing debt)
+        continue-on-error: true
+        run: pnpm exec eslint "{src,test}/**/*.ts"
+
+      # 只校验本次 PR 改动的后端文件：新增代码必须是干净的。
+      - name: Lint changed files
+        if: github.event_name == 'pull_request'
+        run: |
+          git fetch --no-tags --depth=1 origin "${{ github.base_ref }}"
+          CHANGED=$(git diff --name-only --diff-filter=ACMR "origin/${{ github.base_ref }}...HEAD" \
+            -- 'knowledge-hub-backend/**/*.ts' | sed 's|^knowledge-hub-backend/||')
+          if [ -z "$CHANGED" ]; then
+            echo "No backend TS files changed."
+            exit 0
+          fi
+          echo "$CHANGED" | tr '\n' ' '
+          pnpm exec eslint $CHANGED
+
+      - name: Build (nest build)
+        run: pnpm run build
+
+      # 单元测试：全部 296 个用例都是纯单测（jest.mock 掉 TypeORM/Mongo/ES/Neo4j/AMQP），
+      # 不需要真实中间件 —— 已在本地验证 `node jest` 无 services 也能全绿，因此这里不起 services。
+      - name: Unit tests
+        run: pnpm exec jest --ci --reporters=default
+
+  # ── 前端：单测 → 类型检查 + 构建 ───────────────────────────────────────────
+  frontend:
+    name: Frontend (test + build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: knowledge-hub-front
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: knowledge-hub-front/pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Unit tests (vitest)
+        run: pnpm test:run
+
+      # pnpm build = vue-tsc -b && vite build，类型不过就不会产出 dist
+      - name: Build
+        run: pnpm run build
+
+  # ── 镜像构建验证：只构建不推送 ─────────────────────────────────────────────
+  docker:
+    name: Docker build (no push)
+    runs-on: ubuntu-latest
+    needs: [backend, frontend]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build backend image
+        uses: docker/build-push-action@v6
+        with:
+          context: knowledge-hub-backend
+          file: knowledge-hub-backend/Dockerfile
+          push: false
+          # 只验构建能通过，不落盘到 runner（省空间）；要留镜像可改 load: true
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+
+      - name: Build frontend image
+        uses: docker/build-push-action@v6
+        with:
+          context: knowledge-hub-front
+          file: knowledge-hub-front/Dockerfile
+          push: false
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend

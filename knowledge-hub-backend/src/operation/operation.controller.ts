@@ -1,4 +1,5 @@
 import { Controller, Get, Query } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { OperationService } from './operation.service';
 import { QueryOperationLogDto } from './dto/query-operation-log.dto';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
@@ -13,6 +14,7 @@ import type { AuthUser } from '../auth/interfaces/auth-user.interface';
  * 权限：仅需登录，但**非管理员只能看到自己的操作**（工单 31 收尾发现：
  * 此前全员可见，日志里的 target_title 会把别人团队文档的标题泄露出去）。
  */
+@ApiTags('operation')
 @Controller('operation')
 export class OperationController {
   constructor(private readonly operationService: OperationService) {}

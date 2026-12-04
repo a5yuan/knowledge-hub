@@ -13,6 +13,15 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
+import {
+  ApiBearerAuth,
+  ApiBody,
+  ApiConsumes,
+  ApiOperation,
+  ApiParam,
+  ApiQuery,
+  ApiTags,
+} from '@nestjs/swagger';
 import { DocumentService } from './document.service';
 import { CreateDocumentDto } from './dto/create-document.dto';
 import { UpdateDocumentDto } from './dto/update-document.dto';
@@ -27,6 +36,8 @@ import type { AuthUser } from '../auth/interfaces/auth-user.interface';
 import { TeamService } from '../team/team.service';
 import { ALLOWED_EXTENSIONS } from '../file/file.service';
 
+@ApiTags('document')
+@ApiBearerAuth('bearer')
 @Controller('document')
 export class DocumentController {
   constructor(
@@ -38,6 +49,27 @@ export class DocumentController {
    * 上传文件并提交异步解析（pdf/docx/pptx/xlsx/txt/md）
    * 立即返回草稿摘要 JSON，前端轮询 GET /document/:id
    */
+  @ApiOperation({
+    summary: '上传文件并提交异步解析',
+    description:
+      '支持 pdf/docx/pptx/xlsx/txt/md，单文件 ≤10MB。立即返回草稿摘要，解析进度由前端轮询 GET /document/:id。',
+  })
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    description: '文件 + 可选表单字段',
+    schema: {
+      type: 'object',
+      required: ['file'],
+      properties: {
+        file: { type: 'string', format: 'binary', description: '待解析的文档文件' },
+        authorId: {
+          type: 'string',
+          description: '代传作者ID（雪花ID，仅 admin 可传他人）；不传 = 当前登录用户',
+          example: '1000000000000000001',
+        },
+      },
+    },
+  })
   @Post('upload')
   @UseInterceptors(
     FileInterceptor('file', {
@@ -63,6 +95,10 @@ export class DocumentController {
   }
 
   /** 创建文档（需权限码 document:create，Admin 旁路；作者缺省取当前登录用户——09 号工单） */
+  @ApiOperation({
+    summary: '创建文档',
+    description: '需权限码 document:create（Admin 旁路）。作者缺省取当前登录用户。',
+  })
   @RequirePermission('document:create')
   @Post()
   create(@Body() dto: CreateDocumentDto, @CurrentUser() user: AuthUser) {
@@ -70,6 +106,17 @@ export class DocumentController {
   }
 
   /** 分页查询文档列表（09 号工单：按当前用户可见性过滤；18 号工单：支持 zone=department） */
+  @ApiOperation({
+    summary: '分页查询文档列表',
+    description: '按当前登录用户的可见性过滤（个人 / 团队 / 公开），支持标题模糊、分类、目录、团队、状态筛选。',
+  })
+  @ApiQuery({ name: 'page', required: false, description: '页码，从 1 开始', example: 1 })
+  @ApiQuery({ name: 'pageSize', required: false, description: '每页条数', example: 20 })
+  @ApiQuery({
+    name: 'zone',
+    required: false,
+    description: '分区：mine / public / department / archive（只有 department 由后端解析）',
+  })
   @Get()
   async findAll(@Query() query: QueryDocumentDto, @CurrentUser() user: AuthUser) {
     const scope = await this.teamService.resolveVisibilityScope(user);
@@ -106,6 +153,11 @@ export class DocumentController {
   }
 
   /** 查询文档详情（09 号工单：不可见与不存在同为 404，不暴露存在性） */
+  @ApiOperation({
+    summary: '查询文档详情',
+    description: '不可见与不存在一律 404，不暴露文档存在性。',
+  })
+  @ApiParam({ name: 'id', description: '文档ID（雪花ID）', example: '7532992098002276352' })
   @Get(':id')
   async findOne(@Param('id') id: string, @CurrentUser() user: AuthUser) {
     const scope = await this.teamService.resolveVisibilityScope(user);
@@ -131,6 +183,12 @@ export class DocumentController {
    *
    * 已发布文档改正文会**重建索引**（重投 rag/kg/document.index），否则检索到的还是旧内容。
    */
+  @ApiOperation({
+    summary: '保存在线文档正文',
+    description:
+      '需权限码 document:edit。已发布文档改正文会重建索引（重投 rag/kg/document.index），否则检索到的仍是旧内容。',
+  })
+  @ApiParam({ name: 'id', description: '文档ID（雪花ID）' })
   @RequirePermission('document:edit')
   @Put(':id/content')
   saveContent(
@@ -146,6 +204,12 @@ export class DocumentController {
    * false → 直接发布（status=1 + 投递 RAG/KG 队列 + Search 快照索引消息）
    * true  → 提审（status=2 + 审核记录；已发布重复提审会先清三套索引）
    */
+  @ApiOperation({
+    summary: '发布 / 提审',
+    description:
+      '按 REVIEW_ENABLED 分叉：false → 直接发布（status=1 + 投递 RAG/KG 队列 + Search 快照索引）；true → 提审（status=2 + 审核记录）。',
+  })
+  @ApiParam({ name: 'id', description: '文档ID（雪花ID）' })
   @Post(':id/publish')
   publish(@Param('id') id: string, @CurrentUser() user: AuthUser) {
     return this.documentService.publish(id, user);
