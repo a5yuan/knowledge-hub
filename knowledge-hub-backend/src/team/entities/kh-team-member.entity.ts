@@ -31,6 +31,6 @@ export class KhTeamMember {
   member_role: string;
 
   /** 加入时间 */
-  @CreateDateColumn({ type: 'timestamp' })
+  @CreateDateColumn({ type: 'timestamptz' })
   created_at: Date;
 }

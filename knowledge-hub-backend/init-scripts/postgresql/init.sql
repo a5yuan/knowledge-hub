@@ -16,10 +16,10 @@ CREATE TABLE IF NOT EXISTS kh_document (
     comment_count INT NOT NULL DEFAULT 0,
     favourite_count INT NOT NULL DEFAULT 0,
     word_count INT NOT NULL DEFAULT 0,
-    publish_time TIMESTAMP,
+    publish_time TIMESTAMPTZ,
     is_public BOOLEAN NOT NULL DEFAULT false,
-    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
-    updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     create_by BIGINT,
     update_by BIGINT,
     deleted BOOLEAN NOT NULL DEFAULT false
@@ -34,8 +34,8 @@ CREATE TABLE IF NOT EXISTS kh_document_review (
     review_result SMALLINT,                         -- NULL=待审 1=通过 2=驳回
     review_comment VARCHAR,                         -- 审核意见（驳回必填）
     before_status SMALLINT NOT NULL,                -- 提审前文档 status（0 草稿 / 1 已发布）
-    reviewed_at TIMESTAMP,                          -- 审核完成时间
-    created_at TIMESTAMP NOT NULL DEFAULT NOW()     -- 提交审核时间
+    reviewed_at TIMESTAMPTZ,                          -- 审核完成时间
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()     -- 提交审核时间
 );
 -- 按文档查审核历史
 CREATE INDEX IF NOT EXISTS idx_kh_document_review_document_id ON kh_document_review(document_id);
@@ -53,9 +53,9 @@ CREATE TABLE IF NOT EXISTS kh_user (
     avatar VARCHAR(500),                            -- 头像 URL
     email_verified SMALLINT NOT NULL DEFAULT 1,     -- 0 未验证 1 已验证
     status SMALLINT NOT NULL DEFAULT 1,             -- 0 禁用 1 启用
-    last_login_at TIMESTAMP,                        -- 最后登录时间
-    created_at TIMESTAMP NOT NULL DEFAULT NOW(),    -- 创建时间
-    updated_at TIMESTAMP NOT NULL DEFAULT NOW(),    -- 更新时间
+    last_login_at TIMESTAMPTZ,                        -- 最后登录时间
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),    -- 创建时间
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),    -- 更新时间
     deleted BOOLEAN NOT NULL DEFAULT false          -- 软删除标记
 );
 -- 未删除用户名唯一
@@ -73,7 +73,7 @@ CREATE TABLE IF NOT EXISTS kh_user_role (
     id BIGINT PRIMARY KEY,                          -- 关联 ID（雪花）
     user_id BIGINT NOT NULL REFERENCES kh_user(id), -- 用户 ID
     role_id BIGINT NOT NULL REFERENCES kh_role(id), -- 角色 ID
-    created_at TIMESTAMP NOT NULL DEFAULT NOW(),    -- 分配时间
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),    -- 分配时间
     UNIQUE (user_id, role_id)
 );
 CREATE INDEX IF NOT EXISTS idx_kh_user_role_user_id ON kh_user_role(user_id);
@@ -113,8 +113,8 @@ CREATE TABLE IF NOT EXISTS kh_permission (
     icon VARCHAR(50),                               -- 图标
     sort INT NOT NULL DEFAULT 0,
     status SMALLINT NOT NULL DEFAULT 1,             -- 0 禁用 1 启用
-    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
-    updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     deleted BOOLEAN NOT NULL DEFAULT false
 );
 
@@ -122,7 +122,7 @@ CREATE TABLE IF NOT EXISTS kh_role_permission (
     id BIGINT PRIMARY KEY,
     role_id BIGINT NOT NULL REFERENCES kh_role(id),
     permission_id BIGINT NOT NULL REFERENCES kh_permission(id),
-    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     UNIQUE (role_id, permission_id)
 );
 
@@ -130,7 +130,7 @@ CREATE TABLE IF NOT EXISTS kh_user_permission (
     id BIGINT PRIMARY KEY,
     user_id BIGINT NOT NULL REFERENCES kh_user(id),
     permission_id BIGINT NOT NULL REFERENCES kh_permission(id),
-    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     UNIQUE (user_id, permission_id)
 );
 
@@ -195,8 +195,8 @@ CREATE TABLE IF NOT EXISTS kh_team (
     parent_id BIGINT NOT NULL DEFAULT 0,            -- 父团队 ID，0 为根
     sort INT NOT NULL DEFAULT 0,                    -- 排序
     status SMALLINT NOT NULL DEFAULT 1,             -- 0 禁用 1 启用
-    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
-    updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     deleted BOOLEAN NOT NULL DEFAULT false
 );
 CREATE INDEX IF NOT EXISTS idx_kh_team_parent_id ON kh_team(parent_id);
@@ -206,7 +206,7 @@ CREATE TABLE IF NOT EXISTS kh_team_member (
     team_id BIGINT NOT NULL REFERENCES kh_team(id),
     user_id BIGINT NOT NULL REFERENCES kh_user(id),
     member_role VARCHAR(20) NOT NULL DEFAULT 'member', -- leader / member
-    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     UNIQUE (team_id, user_id)
 );
 CREATE INDEX IF NOT EXISTS idx_kh_team_member_user_id ON kh_team_member(user_id);
@@ -242,8 +242,8 @@ CREATE TABLE IF NOT EXISTS kh_ai_session (
     id BIGINT PRIMARY KEY,
     user_id BIGINT NOT NULL,
     title VARCHAR(80) NOT NULL,
-    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
-    updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_kh_ai_session_user_updated
     ON kh_ai_session(user_id, updated_at DESC);
@@ -257,7 +257,7 @@ CREATE TABLE IF NOT EXISTS kh_ai_message (
     -- 生成式 UI 界面蓝图（genui 方案 A：落库，回放时原样还原卡片）
     -- 结构见 src/ai/ui/surface.ts 的 Surface；校验失败时为空
     surfaces JSONB,
-    created_at TIMESTAMP NOT NULL DEFAULT NOW()
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_kh_ai_message_session_id
     ON kh_ai_message(session_id, created_at);
@@ -274,8 +274,8 @@ CREATE TABLE IF NOT EXISTS kh_folder (
     owner_id BIGINT,                                -- mine 分区归属用户 → kh_user.id
     department_id BIGINT,                           -- department 分区归属部门 → kh_department.id（18 号工单建表）
     sort INT NOT NULL DEFAULT 0,                    -- 同级排序
-    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
-    updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     create_by BIGINT,
     update_by BIGINT,
     deleted BOOLEAN NOT NULL DEFAULT false
@@ -296,8 +296,8 @@ CREATE TABLE IF NOT EXISTS kh_category (
     category_code VARCHAR(50),                      -- 分类编码（slug，供前端 key）
     sort INT NOT NULL DEFAULT 0,                    -- 排序
     status SMALLINT NOT NULL DEFAULT 1,             -- 0 禁用 1 启用
-    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
-    updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     create_by BIGINT,
     update_by BIGINT,
     deleted BOOLEAN NOT NULL DEFAULT false
@@ -312,8 +312,8 @@ CREATE TABLE IF NOT EXISTS kh_tag (
     tag_name VARCHAR(50) NOT NULL,                  -- 标签名称
     use_count INT NOT NULL DEFAULT 0,               -- 引用计数（冗余，可重算）
     status SMALLINT NOT NULL DEFAULT 1,
-    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
-    updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     create_by BIGINT,
     update_by BIGINT,
     deleted BOOLEAN NOT NULL DEFAULT false
@@ -325,7 +325,7 @@ CREATE TABLE IF NOT EXISTS kh_document_tag (
     id BIGINT PRIMARY KEY,                          -- 关联 ID（雪花）
     document_id BIGINT NOT NULL REFERENCES kh_document(id),
     tag_id BIGINT NOT NULL REFERENCES kh_tag(id),
-    created_at TIMESTAMP NOT NULL DEFAULT NOW(),    -- 决策 #5：与 kh_user_role / kh_role_permission 对齐
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),    -- 决策 #5：与 kh_user_role / kh_role_permission 对齐
     UNIQUE (document_id, tag_id)
 );
 CREATE INDEX IF NOT EXISTS idx_kh_document_tag_tag_id ON kh_document_tag(tag_id);
@@ -397,8 +397,8 @@ CREATE TABLE IF NOT EXISTS kh_department (
     parent_id BIGINT NOT NULL DEFAULT 0,            -- 父部门 ID，0 为根
     sort INT NOT NULL DEFAULT 0,                    -- 同级排序
     status SMALLINT NOT NULL DEFAULT 1,             -- 0 禁用 1 启用
-    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
-    updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     create_by BIGINT,                               -- 创建人 → kh_user.id
     update_by BIGINT,                               -- 最后更新人 → kh_user.id
     deleted BOOLEAN NOT NULL DEFAULT false
@@ -469,7 +469,7 @@ CREATE TABLE IF NOT EXISTS kh_operation_log (
     target_id BIGINT,                               -- 目标 ID
     target_title VARCHAR(200),                      -- 目标标题（冗余快照，目标删除后日志仍可读）
     detail VARCHAR(500),                            -- 明细描述
-    created_at TIMESTAMP NOT NULL DEFAULT NOW()
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_kh_operation_log_created_at ON kh_operation_log(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_kh_operation_log_user_id ON kh_operation_log(user_id);
@@ -486,11 +486,11 @@ CREATE TABLE IF NOT EXISTS kh_announcement (
     title VARCHAR(200) NOT NULL,                    -- 公告标题
     content TEXT NOT NULL,                          -- 公告正文（TEXT：正文可能较长）
     status SMALLINT NOT NULL DEFAULT 1,             -- 0 停用 / 1 启用（前端 enabled 由它映射）
-    publish_time TIMESTAMP,                         -- 发布时间（NULL = 未发布）
-    expire_time TIMESTAMP,                          -- 过期时间（NULL = 长期有效）
+    publish_time TIMESTAMPTZ,                         -- 发布时间（NULL = 未发布）
+    expire_time TIMESTAMPTZ,                          -- 过期时间（NULL = 长期有效）
     sort INT NOT NULL DEFAULT 0,                    -- 排序（同级置顶用）
-    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
-    updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     create_by BIGINT,
     update_by BIGINT,
     deleted BOOLEAN NOT NULL DEFAULT false
@@ -537,3 +537,45 @@ ALTER TABLE kh_document ADD COLUMN IF NOT EXISTS file_size BIGINT;
 ALTER TABLE kh_document ADD COLUMN IF NOT EXISTS operated_by BIGINT;
 UPDATE kh_document SET operated_by = create_by WHERE operated_by IS NULL AND create_by IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_kh_document_operated_by ON kh_document(operated_by);
+
+
+-- ==================== 时间语义统一（25 号工单） ====================
+
+-- 上面 CREATE TABLE 里的时间列已直接写成 TIMESTAMPTZ（新装环境一次到位）。
+-- 本段只负责**存量库**：老环境里这些列还是 `timestamp without time zone`，需要就地转换。
+--
+-- 换算基准由实测写入方决定（见工单 25 实施记录）：
+--   * DB `DEFAULT NOW()` 写的列 → 列里是 UTC 字面，用 AT TIME ZONE 'UTC'
+--   * 应用 `new Date()` 写的列 → 列里是本地字面，用 AT TIME ZONE 'Asia/Shanghai'
+--
+-- 判定标准：`data_type` 还是 `timestamp without time zone` 才转；已经是 timestamptz 的
+-- 列会被跳过，因此本段**可重复执行**（新装环境跑一遍就是 0 行改动）。
+DO $$
+DECLARE
+    r record;
+    conv_tz text;
+BEGIN
+    FOR r IN
+        SELECT c.table_name, c.column_name
+          FROM information_schema.columns c
+         WHERE c.table_schema = 'public'
+           AND c.data_type = 'timestamp without time zone'
+         ORDER BY c.table_name, c.column_name
+    LOOP
+        -- 应用侧 new Date() 写入的列（本地字面）；其余均为 DB NOW() 的 UTC 字面
+        conv_tz := CASE
+            WHEN r.column_name = 'last_login_at'   THEN 'Asia/Shanghai'
+            WHEN r.column_name = 'reviewed_at'     THEN 'Asia/Shanghai'
+            WHEN r.column_name = 'expire_time'     THEN 'Asia/Shanghai'
+            WHEN r.column_name = 'publish_time'
+                 AND r.table_name = 'kh_document'  THEN 'Asia/Shanghai'
+            ELSE 'UTC'
+        END;
+
+        EXECUTE format(
+            'ALTER TABLE %I ALTER COLUMN %I TYPE timestamptz USING %I AT TIME ZONE %L',
+            r.table_name, r.column_name, r.column_name, conv_tz
+        );
+        RAISE NOTICE 'timestamptz 转换: %.% ← AT TIME ZONE %', r.table_name, r.column_name, conv_tz;
+    END LOOP;
+END $$;

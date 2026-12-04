@@ -28,6 +28,6 @@ export class KhDocumentTag {
   tag_id: string;
 
   /** 创建时间（决策 #5：与 kh_user_role / kh_role_permission 对齐） */
-  @CreateDateColumn({ type: 'timestamp' })
+  @CreateDateColumn({ type: 'timestamptz' })
   created_at: Date;
 }

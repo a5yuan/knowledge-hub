@@ -44,11 +44,11 @@ export class KhFolder {
   sort: number;
 
   /** 创建时间 */
-  @CreateDateColumn({ type: 'timestamp' })
+  @CreateDateColumn({ type: 'timestamptz' })
   created_at: Date;
 
   /** 更新时间 */
-  @UpdateDateColumn({ type: 'timestamp' })
+  @UpdateDateColumn({ type: 'timestamptz' })
   updated_at: Date;
 
   /** 创建人ID */

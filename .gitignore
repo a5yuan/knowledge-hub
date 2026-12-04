@@ -37,6 +37,9 @@ knowledge-hub-backend/docker-compose.langfuse.env
 knowledge-hub-backend/test/eval/corpus-manifest.json
 knowledge-hub-backend/test/eval/eval-report.md
 
+# ── 本地工作产物（pg_dump 备份、临时日志，不入库）──
+work/
+
 # ── 工作区数据 ──
 # 含文档批量脚本与「无版本保护区域」的备份，不纳入版本控制
 .workbuddy/

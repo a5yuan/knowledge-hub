@@ -50,6 +50,6 @@ export class KhOperationLog {
   detail: string | null;
 
   /** 记录时间（仅追加，不存在更新语义，故用 CreateDateColumn 而非 UpdateDateColumn） */
-  @CreateDateColumn({ type: 'timestamp' })
+  @CreateDateColumn({ type: 'timestamptz' })
   created_at: Date;
 }

@@ -41,6 +41,6 @@ export class KhAiMessage {
   @Column({ type: 'jsonb', nullable: true })
   surfaces: unknown;
 
-  @CreateDateColumn({ type: 'timestamp' })
+  @CreateDateColumn({ type: 'timestamptz' })
   created_at: Date;
 }

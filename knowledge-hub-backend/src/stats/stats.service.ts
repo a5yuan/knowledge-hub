@@ -21,23 +21,12 @@ interface TrendBucket {
  * `KhDocument` / `KhUser` / `KhOperationLog` 仓库，而不导入 DocumentModule / UserModule /
  * OperationModule —— 跨域只读是聚合层的本分，绕开模块依赖能彻底避免循环依赖。
  *
- * ⚠️ **时区是本模块最容易错的地方**，而且项目里有**两套时钟基准**并存：
+ * **时区**：25 号工单已把全部时间列统一为 `timestamptz`，列里存的是**真实绝对时刻**，
+ * 与写入方（DB `DEFAULT now()` 还是应用 `new Date()`）无关。因此本模块**无需任何特殊处理**：
+ * 边界直接传 `Date` 对象，node-postgres 会带上偏移序列化，PostgreSQL 按绝对时刻比较。
  *
- * | 字段 | 写入方 | 列里存的时钟读数 |
- * |---|---|---|
- * | `kh_document.created_at` | DB `DEFAULT now()`（会话时区 `Etc/UTC`） | **UTC 字面** |
- * | `kh_operation_log.created_at` | DB `DEFAULT now()` | **UTC 字面** |
- * | `kh_user.last_login_at` | 应用侧 `new Date()`（18 号工单） | **本地字面** |
- *
- * 原因是 `timestamp without time zone` 会丢掉时区信息，而 node-postgres 把 `Date` 参数按
- * **本地字段**序列化成 `2026-10-18T20:10:48.937+08:00`，PostgreSQL 对 `timestamp` 又静默忽略
- * 偏移 —— 于是应用写进去的是「本地时钟读数」，DB 自己写进去的是「UTC 时钟读数」。
- *
- * 因此边界必须按字段各自的基准生成（`utcLiteral` / `localLiteral`），否则会整体偏 8 小时：
- * 本地 00:00–08:00 创建的数据会被算到前一天（实测踩过：趋势图的非零桶落在 08/12 时而非 16/20 时）。
- *
- * 另外所有边界都在 JS 侧按用户本地日历算好再传参，SQL 里绝不出现 `NOW()` / `date_trunc('day', NOW())`
- * —— 否则「今日」会在 UTC 0 点（本地早 8 点）换日。
+ * 唯一仍需守住的约定：所有边界都在 JS 侧按**用户本地日历**算好再传参，SQL 里绝不出现
+ * `NOW()` / `date_trunc('day', NOW())` —— 否则「今日」会在 UTC 0 点（本地早 8 点）换日。
  */
 @Injectable()
 export class StatsService {
@@ -64,31 +53,27 @@ export class StatsService {
   async dashboard(query: QueryStatsDto) {
     const range = query.range ?? '7d';
     const todayStart = startOfToday();
-    // 两条边界基准不同，见类注释的表格 —— 混用就是 8 小时偏差
-    const createdBound = utcLiteral(todayStart);
-    const loginBound = localLiteral(todayStart);
 
     const [docTotal, todayNew, activeUsers, searchCount, trend, categoryRatio] =
       await Promise.all([
         this.docRepo.count({
           where: { deleted: false, status: Not(STATUS_ARCHIVED) },
         }),
-        // 用 QueryBuilder 而非 MoreThanOrEqual(Date)：要显式控制传给 PG 的字符串字面，
-        // 让「这是 UTC 字面」写在代码里，而不是依赖驱动的隐式序列化
+        // 列已是 timestamptz，直接传 Date 即可 —— 驱动带偏移序列化，PG 按绝对时刻比较
         this.docRepo
           .createQueryBuilder('d')
           .where('d.deleted = false')
-          .andWhere('d.created_at >= :bound', { bound: createdBound })
+          .andWhere('d.created_at >= :bound', { bound: todayStart })
           .getCount(),
         this.userRepo
           .createQueryBuilder('u')
           .where('u.deleted = false')
-          .andWhere('u.last_login_at >= :bound', { bound: loginBound })
+          .andWhere('u.last_login_at >= :bound', { bound: todayStart })
           .getCount(),
         this.operationRepo
           .createQueryBuilder('o')
           .where('o.action = :action', { action: 'search' })
-          .andWhere('o.created_at >= :bound', { bound: createdBound })
+          .andWhere('o.created_at >= :bound', { bound: todayStart })
           .getCount(),
         this.buildTrend(range),
         this.buildCategoryRatio(),
@@ -137,13 +122,14 @@ export class StatsService {
     const axis = buildAxis(range);
     const step = range === 'today' ? '1 hour' : '1 day';
 
-    // 轴参数传 **UTC 字面**：`created_at` 存的是 UTC 时钟读数，轴必须落在同一空间。
-    // 标签仍在 JS 侧按本地时区生成（buildAxis），所以「本地 16 时」的桶里放的是 UTC 08:38 的行。
+    // 轴用 `timestamptz`：`created_at` 也是 timestamptz，两边都是绝对时刻才能正确落桶。
+    // 轴起点是 JS 按本地日历算出的 Date，驱动带偏移序列化 —— 所以「本地 16 时」的桶
+    // 覆盖的绝对区间正是本地 16:00–17:00，标签与数据从此严格对齐。
     const rows = await this.docRepo.query<
       { value: string }[]
     >(
       `WITH axis AS (
-         SELECT generate_series($1::timestamp, $2::timestamp, $3::interval) AS bucket_start
+         SELECT generate_series($1::timestamptz, $2::timestamptz, $3::interval) AS bucket_start
        )
        SELECT COUNT(d.id) AS value
        FROM axis
@@ -153,11 +139,7 @@ export class StatsService {
         AND d.deleted = false
        GROUP BY axis.bucket_start
        ORDER BY axis.bucket_start`,
-      [
-        utcLiteral(axis[0].start),
-        utcLiteral(axis[axis.length - 1].start),
-        step,
-      ],
+      [axis[0].start, axis[axis.length - 1].start, step],
     );
 
     return {
@@ -204,32 +186,6 @@ function startOfToday(): Date {
   const d = new Date();
   d.setHours(0, 0, 0, 0);
   return d;
-}
-
-/**
- * 本地时刻 → **UTC 字面**字符串，用于和 `created_at`（DB `DEFAULT now()` 写入的 UTC 读数）比较。
- *
- * PostgreSQL 对 `timestamp` 类型会静默忽略入参里的时区后缀，
- * 所以 `'2026-10-17T16:00:00.000Z'::timestamp` 得到的就是字面 `2026-10-17 16:00:00`
- * —— 正是 `created_at` 里存的时钟读数（实测确认，见工单 20 实施记录）。
- */
-function utcLiteral(d: Date): string {
-  return d.toISOString();
-}
-
-/**
- * 本地时刻 → **本地字面**字符串，用于和 `last_login_at` 比较。
- *
- * 该字段由应用侧 `new Date()` 写入（18 号工单），node-postgres 按**本地字段**序列化成
- * `2026-10-18T20:10:48.937+08:00`，`timestamp` 列忽略偏移后存的是本地时钟读数。
- * 与 `created_at` 差 8 小时，**不能共用同一条边界**。
- */
-function localLiteral(d: Date): string {
-  const p = (n: number) => String(n).padStart(2, '0');
-  return (
-    `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ` +
-    `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`
-  );
 }
 
 /** 按 range 生成桶（起始时间 + 标签），全部基于本地时区 */

@@ -60,11 +60,11 @@ export class KhPermission {
   status: number;
 
   /** 创建时间 */
-  @CreateDateColumn({ type: 'timestamp' })
+  @CreateDateColumn({ type: 'timestamptz' })
   created_at: Date;
 
   /** 更新时间 */
-  @UpdateDateColumn({ type: 'timestamp' })
+  @UpdateDateColumn({ type: 'timestamptz' })
   updated_at: Date;
 
   /** 软删除标记 */

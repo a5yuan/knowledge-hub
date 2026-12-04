@@ -49,7 +49,7 @@ export class KhUser {
   status: number;
 
   /** 最后登录时间 */
-  @Column({ type: 'timestamp', nullable: true })
+  @Column({ type: 'timestamptz', nullable: true })
   last_login_at: Date | null;
 
   /** 归属部门 → kh_department.id（18 号工单；可空，不强制所有用户归部门） */
@@ -57,11 +57,11 @@ export class KhUser {
   department_id: string | null;
 
   /** 创建时间 */
-  @CreateDateColumn({ type: 'timestamp' })
+  @CreateDateColumn({ type: 'timestamptz' })
   created_at: Date;
 
   /** 更新时间 */
-  @UpdateDateColumn({ type: 'timestamp' })
+  @UpdateDateColumn({ type: 'timestamptz' })
   updated_at: Date;
 
   /** 软删除标记 */

@@ -49,10 +49,10 @@ export class KhDocumentReview {
   before_status: number;
 
   /** 审核完成时间 */
-  @Column({ type: 'timestamp', nullable: true })
+  @Column({ type: 'timestamptz', nullable: true })
   reviewed_at: Date | null;
 
   /** 提交审核时间 */
-  @CreateDateColumn({ type: 'timestamp' })
+  @CreateDateColumn({ type: 'timestamptz' })
   created_at: Date;
 }

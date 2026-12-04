@@ -26,6 +26,6 @@ export class KhUserRole {
   role_id: string;
 
   /** 分配时间 */
-  @CreateDateColumn({ type: 'timestamp' })
+  @CreateDateColumn({ type: 'timestamptz' })
   created_at: Date;
 }

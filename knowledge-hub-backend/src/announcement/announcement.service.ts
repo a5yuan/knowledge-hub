@@ -13,10 +13,9 @@ import type { AuthUser } from '../auth/interfaces/auth-user.interface';
 /**
  * 公告服务（21 号工单）。
  *
- * **时区说明**：本模块所有时间比较都在 SQL 内完成（`NOW()` 对 `publish_time` / `expire_time`），
- * 因为这两列也由 DB 侧写入 —— 两端同一时钟基准，不存在 `stats.service.ts` 那种
- * 「JS 算本地边界 vs 列存 UTC 字面」的错位。这是本模块**可以**用 `NOW()` 的前提，
- * 换成「拿 JS 的 Date 去比」才会出问题。
+ * **时区说明**：25 号工单已把时间列统一为 `timestamptz`，列里存的是真实绝对时刻，
+ * 所以本模块所有时间比较都在 SQL 内完成（`NOW()` 对 `publish_time` / `expire_time`）
+ * 是安全的：`NOW()` 与列值都是绝对时刻，不存在「本地边界 vs UTC 字面」的错位。
  */
 @Injectable()
 export class AnnouncementService {
@@ -79,7 +78,8 @@ export class AnnouncementService {
      * 新建公告：`publish_time` 缺省立即发布（`NOW()`）。
      *
      * 用 QueryBuilder 而非 `repo.save()`：需要在 INSERT 里塞 SQL 表达式 `NOW()`，
-     * 而 `save()` 只能传 JS 值 —— 传 `new Date()` 会把本地字面写进 UTC 字面基准的列里。
+     * 而 `save()` 只能传 JS 值。（列已是 `timestamptz`，传 `new Date()` 也不会错，
+     * 只是 `NOW()` 能表达「不关心具体时刻、由 DB 定」的意图。）
      */
     async create(dto: CreateAnnouncementDto, user?: AuthUser) {
         const id = this.snowflake.generate();

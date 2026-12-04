@@ -92,7 +92,7 @@ export class KhDocument {
   file_size: string | null;
 
   /** 发布时间（草稿状态为 NULL） */
-  @Column({ type: 'timestamp', nullable: true })
+  @Column({ type: 'timestamptz', nullable: true })
   publish_time: Date | null;
 
   /** 是否公开可见 */
@@ -100,11 +100,11 @@ export class KhDocument {
   is_public: boolean;
 
   /** 创建时间 */
-  @CreateDateColumn({ type: 'timestamp' })
+  @CreateDateColumn({ type: 'timestamptz' })
   created_at: Date;
 
   /** 更新时间 */
-  @UpdateDateColumn({ type: 'timestamp' })
+  @UpdateDateColumn({ type: 'timestamptz' })
   updated_at: Date;
 
   /** 创建人ID */
