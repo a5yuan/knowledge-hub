@@ -21,9 +21,9 @@ scope: 全栈（后端 NestJS + 前端 Vue3）
 | P1 数据正确性 | 4 | 1 | 3 | 0 |
 | P2 体验 | 4 | **4** | 0 | 0 |
 | 功能缺口 | 6 | **6** | 0 | 0 |
-| 工程债 | 6 | 0 | 6 | 0 |
+| 工程债 | 6 | **5** | 1 | 0 |
 | 待决策 | 2 | 0 | 0 | 2 |
-| **合计** | **24** | **13** | **9** | **2** |
+| **合计** | **24** | **18** | **4** | **2** |
 
 ---
 
@@ -183,16 +183,37 @@ scope: 全栈（后端 NestJS + 前端 Vue3）
 
 ---
 
-## 5. 工程债
+## 5. 工程债 `✅ 5/6 已完成`
 
-| # | 项 | 实测证据 | 状态 |
-|---|---|---|---|
-| 5.1 | 前端零测试 | 无 `test` 脚本、无 vitest/jest | ⬜ |
-| 5.2 | `ai-agent.service.ts` 1806 行 | 单方法约 700 行 | ⬜ |
-| 5.3 | 主包 1.28 MB（gzip 413 KB） | `dist/assets/index-*.js` = 1,281,119 B | ⬜ |
-| 5.4 | 无 CI / Dockerfile / Swagger / 健康检查 | 仓库内无对应文件 | ⬜ |
-| 5.5 | refresh token 无服务端吊销 | 泄露窗口 7 天 | ⬜ |
-| 5.6 | 硬编码色值 312 处、无暗色主题 | `grep` 实测 | ⬜ |
+派发计划与文件边界：`docs/engineering/engineering-debt-plan-2026-12-04.md`
+证据目录：`docs/engineering/evidence/2026-12-04-debt/`（11 张亮/暗截图）
+
+| # | 项 | 实测证据（改前） | 结论 | 提交 |
+|---|---|---|---|---|
+| 5.1 | 前端零测试 | scripts 只有 dev/build/preview/lint/format，**无 test**；devDeps 无任何测试框架；`src/` 下 0 个 `*.spec.*` | ✅ **已修**：vitest + @vue/test-utils + jsdom，**3 文件 33 条**全绿。覆盖 `toBackendListQuery`（筛选参数组装 / zone 语义 / 雪花 ID 分流）、`hasPermission`（admin 短路 + fail-closed 越权防护）、`renderMarkdown`（XSS 姿态：script 转义、`javascript:` 锚点、`rel=noopener`） | `885594e` |
+| 5.2 | `ai-agent.service.ts` 1806 行 | 实测 **1845 行**；`streamChatInner` 228→991 = **763 行** | 🔧 **重构中**：已拆出 `agent-loop.ts`(577) + `agent-prompt.ts`(99) + 379 行特征测试，主文件 **1845 → 1228 行**；待真实 SSE 三题回归验证 | — |
+| 5.3 | 主包 1.28 MB（gzip 413 KB） | `index-CRGSLZMK.js` = **1,286,724 B** / gzip 415,425 B | ✅ **已修**：主包 **433,070 B（−66.4%）**，gzip 139,428 B（−276 KB）；全部 JS 2,526,769 → 2,191,349 B。①EP 全量→按需（91→46 组件，−853 KB）②**删掉** manualChunks 对 EP 的手工切分反而再省 335 KB | `885594e` |
+| 5.4 | 无 CI / Dockerfile / Swagger / 健康检查 | 无 `.github/workflows`；无根 Dockerfile（只有 `elasticsearch/Dockerfile`）；`grep SwaggerModule` **0 命中** | ✅ **已修**：`/health`（live/ready 语义分离）+ `/api-docs`（63 path / 18 tag / bearer）+ 前后端多阶段 Dockerfile + 3-job CI | `40b7650` |
+| 5.5 | refresh token 无服务端吊销 | PG 里**无任何** token/refresh 表，refresh 是纯 JWT 无状态 | ✅ **已修**：`kh_refresh_token` 白名单（存 sha256 哈希）。登出后 refresh → **401**，旧 token 重放 → **401**，改密/禁用/删除全失效；顺手修掉「同一秒登录两次 token 字节相同」撞唯一索引的真缺陷（加 `jti`）。**前端登出也已接上**（`stores/user.ts` 先调接口再清本地，失败不阻断，3 条测试钉住） | `6133765` + 本次前端改动 |
+| 5.6 | 硬编码色值 312 处、无暗色主题 | 实测 **323 处** hex；`prefers-color-scheme` **0 命中** | ✅ **已修**：组件/样式代码中硬编码 **309 → 0**（全部收进 `tokens.css`，383 处 `var()` 引用）；暗色双通道（系统偏好 + `data-theme`）；11 张截图 + 程序化 WCAG 对比度审计 | `d7e81bc` |
+
+### 5.3 那个反直觉的发现（值得单独记）
+
+按常规做法给 `element-plus` 挂 `manualChunks` **反而让产物变大 335 KB**：EP chunk 1,092 KB / 91 个组件全在（含 `el-calendar`、`el-carousel`、`el-tour`、`el-transfer`、`el-cascader` 这些一处都没用到的）。去掉后同一入口只剩 544 KB / 50 个组件。
+
+原因：`manualChunks` 为某模块指定 chunk 时，Rollup 需先把该模块**完整**纳入，跨 chunk 的未使用导出不再参与摇树；EP 组件间共享 hooks/props，一旦成独立 chunk 就退化为整块保留。最终只保留 `vue-vendor` 这一刀（体量小、必然全用到）。
+
+### 5.x 剩余与妥协（如实记录）
+
+| 项 | 状态 | 说明 |
+|---|---|---|
+| 5.2 `streamChatInner` 收尾 | 🔧 进行中 | 主文件已降到 1228 行，待真实 SSE 三题回归 |
+| 图标库 230 KB 未砍 | ⬜ | 菜单表把图标名当**字符串**存（`icon: 'Odometer'`），再经 `<component :is>` 动态解析 —— 依赖全局注册，按需插件看不到这些名字。要拿这 230 KB 必须把菜单表改成图标组件引用（改 `.vue`） |
+| EP 样式仍全量 364 KB | 🚫 刻意保留 | `importStyle: false` 是主动选择：主题改造与逐组件样式切换同时做会让暗色覆盖面跟着变、冲突难定位。JS 侧收益已全额拿到 |
+| 表格斑马纹暗色 | ⚠️ 代码正确未观测 | 列表只有 9 行且未开 `stripe`，没有数据能证明修复生效 |
+| 富文本编辑器暗色 | ⚠️ 未视觉验证 | `/documents/:id/edit` 需真实编辑态，只补了 `html.dark .ProseMirror` 兜底样式 |
+| 容器内 `/health` 200 | ⚠️ 无实测证据 | 镜像能启动、全模块初始化成功，但 compose 网络里 `RUSTFS_ENDPOINT` 指向容器内 localhost 导致退出（既有启动逻辑）。进程直跑三端点已全部实测 |
+| CI lint 非阻塞 | ⚠️ 现状妥协 | 实测全仓 **4489 problems**（多数是 prettier 格式），当门禁会让 CI 从第一天起永远红。改为非阻塞 + 「只 lint 本 PR 改动文件」的阻塞步骤 |
 
 ---
 

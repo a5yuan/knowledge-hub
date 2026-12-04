@@ -119,9 +119,20 @@ find src -name "*.ts" -newer .run-build/src/main.js
 | 缺陷 | 位置 | 影响 |
 |---|---|---|
 | MQ 消费失败**仅记日志并 ack**，无 DLQ、无重投 | `pipeline/` 消费者（代码内已标 TODO） | 消息丢失不可察觉 |
-| refresh Token **无服务端吊销** | `auth/` | 泄露窗口 = refresh 有效期（默认 7d） |
+| ~~refresh Token 无服务端吊销~~ **已修** | `auth/` | 现为 `kh_refresh_token` 白名单（登出/改密/踢人即时失效）；access 仍无状态，登出后旧 access 最长可用 `JWT_ACCESS_EXPIRES` |
 | 文档 CRUD 未做归属校验；`author_id` / `create_by` 取自请求体而非 Token | `document/` | 可越权伪造作者 |
-| 无 Swagger / 无健康检查模块 / 无 Dockerfile / 无 CI | 全局 | 运维与排障靠手工 |
+| ~~无 Swagger / 无健康检查模块 / 无 Dockerfile / 无 CI~~ **已修** | 全局 | `/health`(`live`/`ready` 语义分离) + `/api-docs`(生产需 `ENABLE_SWAGGER=true`) + 前后端多阶段 Dockerfile + `.github/workflows/ci.yml` |
+
+---
+
+## 五之一、派发 agent 时反复踩的坑
+
+| 坑 | 现象 | 处置 |
+|---|---|---|
+| **agent「清理临时文件」误删 `knowledge-hub-front/docs/`** | 已发生 **两次**。`git status` 出现 8 个 `D`（6 篇 ADR + 2 篇 agents 文档）。这些不是临时目录，是项目的架构决策记录 | `git checkout -- knowledge-hub-front/docs` 恢复。派发时必须显式写明「不许删 `docs/`」，且 agent 报告"清理完毕"后要 `git status` 复核 |
+| 多个 agent 同时改后端 | 只有一份 `dist/` 和 3000 端口，互相覆盖；A 构建完 B 又构建，谁在跑说不清 | 各 agent 只改源码 + 跑自己相关的 jest，**不重启 3000**；验证用独立 `PORT=33xx` 实例，主控最后统一构建重启一次 |
+| 多个 agent 同时改前端 | A 装 vitest 期间 B 跑 `pnpm build` 会读到半装状态；A 改 `main.ts`、B 改 `.vue` 时 `vue-tsc` 会看到对方的中间态并报错 | 按文件边界切（A: package.json/vite.config/main.ts；B: 样式与 .vue），并在派发说明里互相点名 |
+| agent 验证完不关临时实例 | 3300/3301/5199 残留监听，下次构建端口冲突 | 派发时明确要求「验证完关掉」，主控收尾 `netstat` 复核 |
 
 ---
 
