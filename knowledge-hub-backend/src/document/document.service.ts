@@ -40,6 +40,7 @@ import { DocIndexService } from '../es/doc-index.service';
 import { isDocVisible, type VisibilityScope } from '../es/visibility-scope';
 import { diffAttributeChanges, type AttributeField } from './attribute-diff';
 import { KgService } from '../kg/kg.service';
+import { TeamService } from '../team/team.service';
 import { TagsService } from '../doc-meta/tags.service';
 import { OperationService } from '../operation/operation.service';
 import { KhUser } from '../auth/entities/kh-user.entity';
@@ -80,6 +81,8 @@ export class DocumentService {
         // 18 号工单：zone=department 需按「同部门作者」构造 author_id 过滤
         @InjectRepository(KhUser)
         private readonly userRepo: Repository<KhUser>,
+        // 工单 31 收口：写操作拒绝分支要判「这篇对他是否可见」，复用 09 号工单的作用域解析
+        private readonly teamService: TeamService,
     ) {
         this.reviewEnabled = this.config.get('REVIEW_ENABLED') === 'true';
     }
@@ -139,6 +142,36 @@ export class DocumentService {
             throw new BadRequestException(`代传作者 ${requested} 不存在或已删除`);
         }
         return { authorId: requested, operatedBy: operatorId };
+    }
+
+    /**
+     * 写操作授权（工单 31 收口：批量归档/删除/移动、单文档保存、状态流转共用）。
+     *
+     * 漏洞原貌：`archive()` / `remove()` / `update()` / `saveContent()` / `saveDraft()` / `publish()`
+     * 只判「文档存在」，不判「谁能改」—— 而 `document:edit` / `document:delete` 两个权限码
+     * ROLE_USER **本来就持有**（init.sql:175-176）。于是任何登录用户拿到一个文档 id
+     * 就能归档、删除、改标题、把别人的文档挪进自己的目录。前端批量操作只是把同一批请求
+     * 扇出 N 次（`batchDocuments`），所以「批量」并不需要单独的守护。
+     *
+     * 判据与可见性**是两条规则，不能合并**：可见 = 能读（本人 ∪ 已发布公开 ∪ 已发布本团队），
+     * 可写 = 作者本人 ∪ admin。团队成员能读到别人的公开文档，但绝不能改它。
+     * 因此这里不复制可见性规则，只在「拒绝」分支借一次 `isDocVisible` 决定错误的暴露口径：
+     * - 对这篇不可见 → 404（与 `findOne` 同一口径，不暴露存在性）
+     * - 可见但不可写 → 403（他列表里看得到这篇，回「不存在」才是误导）
+     */
+    private async assertDocWritable(doc: KhDocument, user?: AuthUser): Promise<void> {
+        // 未登录（正常走不到：全局 JwtAuthGuard 兜底）一律拒绝，不留隐式放行口子
+        if (!user?.userId) {
+            throw new ForbiddenException('仅文档作者或管理员可执行该操作');
+        }
+        if (user.roles?.includes('ROLE_ADMIN')) return;
+        // 作者本人是唯一合法的非管理员写者（代传时 author_id 是被署名者，语义正确）
+        if (doc.author_id && doc.author_id === user.userId) return;
+        const scope = await this.teamService.resolveVisibilityScope(user);
+        if (!isDocVisible(doc, scope)) {
+            throw new NotFoundException(`文档 ${doc.id} 不存在`);
+        }
+        throw new ForbiddenException('仅文档作者或管理员可执行该操作');
     }
 
     /**
@@ -441,6 +474,8 @@ export class DocumentService {
         if (!doc) {
             throw new NotFoundException(`文档 ${docId} 不存在`);
         }
+        // 工单 31 收口：状态流转同样是写操作 —— 不能让别人替你提审/发布你的文档
+        await this.assertDocWritable(doc, user);
         if (doc.status === STATUS_ARCHIVED) {
             throw new BadRequestException('文档已归档，不可再发布');
         }
@@ -622,7 +657,7 @@ export class DocumentService {
     }
 
     /** 下架编辑（仅已发布）：同步清三套索引后 status=0 回草稿；清理失败即抛错不落库，避免下架后检索残留 */
-    async saveDraft(id: string) {
+    async saveDraft(id: string, user?: AuthUser) {
         const docId = normalizeSnowflakeId(id, 'id');
         const doc = await this.documentRepo.findOne({
             where: { id: docId, deleted: false },
@@ -630,6 +665,12 @@ export class DocumentService {
         if (!doc) {
             throw new NotFoundException(`文档 ${docId} 不存在`);
         }
+        /**
+         * 工单 31 收口：本接口原先连 `user` 都没有入参 —— 任何登录用户（哪怕只有
+         * document:list）都能把**任何人**的已发布文档下架。下架会清三套索引，
+         * 是比归档更狠的「让它从检索里消失」，必须与其它写路径同一把锁。
+         */
+        await this.assertDocWritable(doc, user);
         if (doc.status !== STATUS_PUBLISHED) {
             throw new BadRequestException('仅已发布状态的文档可下架编辑');
         }
@@ -653,6 +694,8 @@ export class DocumentService {
         if (!doc) {
             throw new NotFoundException(`文档 ${docId} 不存在`);
         }
+        // 工单 31 收口：归档是不可逆终态，且本接口原先没有任何权限码守卫 —— 作者/管理员之外一律拒绝
+        await this.assertDocWritable(doc, user);
         if (doc.status !== STATUS_PUBLISHED) {
             throw new BadRequestException('仅已发布状态的文档可归档');
         }
@@ -709,9 +752,23 @@ export class DocumentService {
             .getRawMany();
     }
 
-    /** 单文档审核历史（含通过/驳回，按提审时间倒序） */
-    async reviewHistory(id: string) {
+    /**
+     * 单文档审核历史（含通过/驳回，按提审时间倒序）。
+     *
+     * 工单 31 收口：原先只按 `document_id` 查库 —— 随便猜一个 id 就能读到别人的
+     * 审核意见与审核人姓名（驳回意见往往写着「这篇数据有问题」这类内部判断）。
+     * 可见性口径与 `findOne` 完全一致：不可见与不存在同为 404。
+     */
+    async reviewHistory(id: string, scope?: VisibilityScope) {
         const docId = normalizeSnowflakeId(id, 'id');
+        if (scope) {
+            const doc = await this.documentRepo.findOne({
+                where: { id: docId, deleted: false },
+            });
+            if (!doc || !isDocVisible(doc, scope)) {
+                throw new NotFoundException(`文档 ${docId} 不存在`);
+            }
+        }
         return this.reviewRepo.find({
             where: { document_id: docId },
             order: { created_at: 'DESC' },
@@ -788,6 +845,12 @@ export class DocumentService {
         if (!doc) {
             throw new NotFoundException(`文档 ${docId} 不存在`);
         }
+        /**
+         * 工单 31 收口：PATCH 是「批量移动」的真实落点（前端扇出 N 次 `PATCH { folder_id }`），
+         * 也是改标题/改分类/改可见性的入口。36 号工单已堵住「改作者」，但没堵住
+         * 「改别人的文档」—— 普通用户对任意文档 PATCH 一样能成功。
+         */
+        await this.assertDocWritable(doc, user);
         const prevStatus = doc.status;
         // 19 号工单：审计快照必须在 Object.assign 之前取（之后 doc 已被就地改写）
         const before = snapshotOf(doc);
@@ -897,6 +960,8 @@ export class DocumentService {
         if (!doc) {
             throw new NotFoundException(`文档 ${docId} 不存在`);
         }
+        // 工单 31 收口：改正文等于换掉整篇，别人不能替你写（已发布文档还会连带重建索引）
+        await this.assertDocWritable(doc, user);
 
         const text = String(dto.content ?? '');
         // DTO 已挡空串，这里再挡纯空白（"   \n" 过得了 IsNotEmpty，但等于没正文）
@@ -964,6 +1029,11 @@ export class DocumentService {
         if (!doc) {
             throw new NotFoundException(`文档 ${docId} 不存在`);
         }
+        /**
+         * 工单 31 收口：`document:delete` 是 ROLE_USER 也持有的权限码，原先这道门只校验
+         * 「你能不能删文档」而不校验「这一篇是不是你的」—— 拿到 id 就能删别人的文档。
+         */
+        await this.assertDocWritable(doc, user);
         // 19 号工单：标题必须在删除前取（软删后 findOne 不再命中，日志会退化成裸 ID）
         const title = doc.title;
         doc.deleted = true;

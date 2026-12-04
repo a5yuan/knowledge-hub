@@ -1,6 +1,20 @@
 import { Logger } from '@nestjs/common';
 import { DocumentService } from './document.service';
 import type { KhDocument } from './entities/document.entity';
+import type { AuthUser } from '../auth/interfaces/auth-user.interface';
+
+/**
+ * 工单 31 收口后，`saveContent` 多了「作者本人 / admin 才能写」的授权判定，
+ * 用例默认以作者身份调用（作者 ID 与各 harness 里 `author_id` 一致）。
+ */
+const authorUser = {
+  userId: '1000000000000000001',
+  username: 'author',
+  realName: null,
+  email: null,
+  avatar: null,
+  roles: ['ROLE_USER'],
+} as unknown as AuthUser;
 
 /**
  * 属性同步的日志语义（工单 28）。
@@ -44,6 +58,7 @@ function makeService(overrides: {
     {} as never, // tagsService
     {} as never, // operation
     {} as never, // userRepo
+    {} as never, // teamService（工单 31：写操作拒绝分支才用得到）
   );
 }
 
@@ -166,6 +181,7 @@ describe('DocumentService.create 创建即发布投递（工单 35）', () => {
       tagsService as never,
       operation as never,
       {} as never, // userRepo
+      {} as never, // teamService
     );
     return { svc, mq };
   }
@@ -237,6 +253,7 @@ describe('DocumentService.approve 空正文守卫（工单 35）', () => {
       } as never,
       operation as never,
       {} as never, // userRepo
+      {} as never, // teamService
     );
     // settleReview 用到 snowflake，这里不需要它真的跑，但方法可能引用；保持对象可用即可
     void snowflake;
@@ -333,6 +350,7 @@ describe('DocumentService.saveContent 保存在线正文（工单 35）', () => 
       } as never,
       operation as never,
       {} as never,
+      {} as never, // teamService
     );
     return { svc, mq, contentDoc, documentRepo, contentModel };
   }
@@ -340,7 +358,7 @@ describe('DocumentService.saveContent 保存在线正文（工单 35）', () => 
   it('写入正文并把 parse_state 置为 success（这是管线肯处理的前提）', async () => {
     const { svc, contentDoc } = makeService({ status: 0 });
 
-    await svc.saveContent('7533717223832031232', { content: '# 标题\n\n正文内容。' } as never, undefined);
+    await svc.saveContent('7533717223832031232', { content: '# 标题\n\n正文内容。' } as never, authorUser);
 
     expect(contentDoc.parse_state).toBe('success');
     expect(contentDoc.content).toBe('# 标题\n\n正文内容。');
@@ -350,7 +368,7 @@ describe('DocumentService.saveContent 保存在线正文（工单 35）', () => 
   it('同步 PG 的 summary 与 word_count（与文件解析路径同口径）', async () => {
     const { svc, documentRepo } = makeService({ status: 0 });
 
-    await svc.saveContent('7533717223832031232', { content: '## 小标题\n\n一二三 四五六' } as never, undefined);
+    await svc.saveContent('7533717223832031232', { content: '## 小标题\n\n一二三 四五六' } as never, authorUser);
 
     const patch = documentRepo.update.mock.calls[0][1] as { summary: string; word_count: number };
     /**
@@ -369,7 +387,7 @@ describe('DocumentService.saveContent 保存在线正文（工单 35）', () => 
   it('草稿 → 不投递任何索引消息（发布时才投）', async () => {
     const { svc, mq } = makeService({ status: 0 });
 
-    const result = await svc.saveContent('7533717223832031232', { content: '正文' } as never, undefined);
+    const result = await svc.saveContent('7533717223832031232', { content: '正文' } as never, authorUser);
 
     expect(mq.publish).not.toHaveBeenCalled();
     expect((result as { reindexed: boolean }).reindexed).toBe(false);
@@ -378,7 +396,7 @@ describe('DocumentService.saveContent 保存在线正文（工单 35）', () => 
   it('已发布 → 重投 rag、kg 与 search 快照（否则检索还是旧内容）', async () => {
     const { svc, mq } = makeService({ status: 1 });
 
-    const result = await svc.saveContent('7533717223832031232', { content: '新正文' } as never, undefined);
+    const result = await svc.saveContent('7533717223832031232', { content: '新正文' } as never, authorUser);
 
     const keys = mq.publish.mock.calls.map((c) => c[0]);
     expect(keys).toEqual(expect.arrayContaining(['rag', 'kg', 'document.index']));
@@ -389,7 +407,7 @@ describe('DocumentService.saveContent 保存在线正文（工单 35）', () => 
     const { svc, mq } = makeService({ status: 0 });
 
     await expect(
-      svc.saveContent('7533717223832031232', { content: '   \n\t ' } as never, undefined),
+      svc.saveContent('7533717223832031232', { content: '   \n\t ' } as never, authorUser),
     ).rejects.toThrow(/正文不能为空/);
     expect(mq.publish).not.toHaveBeenCalled();
   });
@@ -398,7 +416,7 @@ describe('DocumentService.saveContent 保存在线正文（工单 35）', () => 
     const { svc, mq, contentModel } = makeService({ status: 0, notFound: true });
 
     await expect(
-      svc.saveContent('1', { content: '正文' } as never, undefined),
+      svc.saveContent('1', { content: '正文' } as never, authorUser),
     ).rejects.toThrow(/不存在/);
     expect(contentModel.create).not.toHaveBeenCalled();
     expect(mq.publish).not.toHaveBeenCalled();
@@ -407,7 +425,7 @@ describe('DocumentService.saveContent 保存在线正文（工单 35）', () => 
   it('正文记录不存在时补建一条（不能直接 update，会撞唯一索引）', async () => {
     const { svc, contentModel } = makeService({ status: 0, existingContent: false });
 
-    await svc.saveContent('7533717223832031232', { content: '正文' } as never, undefined);
+    await svc.saveContent('7533717223832031232', { content: '正文' } as never, authorUser);
 
     expect(contentModel.create).toHaveBeenCalledWith({ documentId: '7533717223832031232' });
   });

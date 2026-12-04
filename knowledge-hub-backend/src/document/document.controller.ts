@@ -76,22 +76,33 @@ export class DocumentController {
     return this.documentService.findAll(query, scope, user);
   }
 
-  /** 待审核数量（角标轮询用）。注意：必须注册在 @Get(':id') 之前，否则被 :id 吞掉 */
+  /**
+   * 待审核数量（角标轮询用）。注意：必须注册在 @Get(':id') 之前，否则被 :id 吞掉
+   *
+   * 工单 31 收口：此前**没有任何守卫**（工单 31 追加记录里写的「有 ROLE_REVIEWER 守卫」
+   * 与代码不符，实测普通用户 200 且能拿到待审文档标题）。待审列表带 `title`，
+   * 等于把一批还没发布的标题广播给全体登录用户，因此与 approve/reject 同一套守卫。
+   */
+  @Roles('ROLE_REVIEWER', 'ROLE_ADMIN')
+  @RequirePermission('document:review')
   @Get('reviews/pending/count')
   pendingCount() {
     return this.documentService.pendingReviewCount();
   }
 
-  /** 审核待办列表（review_result IS NULL）。注意：必须注册在 @Get(':id') 之前 */
+  /** 审核待办列表（review_result IS NULL，带文档标题）。注意：必须注册在 @Get(':id') 之前 */
+  @Roles('ROLE_REVIEWER', 'ROLE_ADMIN')
+  @RequirePermission('document:review')
   @Get('reviews/pending')
   pending() {
     return this.documentService.pendingReviews();
   }
 
-  /** 单文档审核历史（含通过/驳回） */
+  /** 单文档审核历史（含通过/驳回；09 号工单可见性口径：不可见与不存在同为 404） */
   @Get(':id/reviews')
-  history(@Param('id') id: string) {
-    return this.documentService.reviewHistory(id);
+  async history(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    const scope = await this.teamService.resolveVisibilityScope(user);
+    return this.documentService.reviewHistory(id, scope);
   }
 
   /** 查询文档详情（09 号工单：不可见与不存在同为 404，不暴露存在性） */
@@ -170,19 +181,19 @@ export class DocumentController {
     return this.documentService.reject(id, dto, user);
   }
 
-  /** 下架编辑（仅已发布）：同步清三套索引后 status=0 回草稿 */
+  /** 下架编辑（仅已发布）：同步清三套索引后 status=0 回草稿（作者或管理员） */
   @Post(':id/save-draft')
-  saveDraft(@Param('id') id: string) {
-    return this.documentService.saveDraft(id);
+  saveDraft(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.documentService.saveDraft(id, user);
   }
 
-  /** 归档（仅已发布）：status=3，三套索引异步清理，正文保留 */
+  /** 归档（仅已发布，作者或管理员）：status=3，三套索引异步清理，正文保留 */
   @Post(':id/archive')
   archive(@Param('id') id: string, @CurrentUser() user: AuthUser) {
     return this.documentService.archive(id, user);
   }
 
-  /** 删除文档（逻辑删除，需权限码 document:delete） */
+  /** 删除文档（逻辑删除；需权限码 document:delete **且** 是作者或管理员） */
   @RequirePermission('document:delete')
   @Delete(':id')
   remove(@Param('id') id: string, @CurrentUser() user: AuthUser) {

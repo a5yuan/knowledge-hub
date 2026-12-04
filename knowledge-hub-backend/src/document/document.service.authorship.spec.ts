@@ -94,6 +94,7 @@ function makeService(existingAuthorIds: string[] = [ADMIN_ID, USER_ID, OTHER_ID]
     } as never,
     operation as never,
     userRepo as never,
+    {} as never, // teamService（工单 31：写操作授权只在拒绝分支用到）
   );
 
   return { svc, documentRepo, contentModel, userRepo, rustfs, mq, operation };
@@ -310,6 +311,12 @@ describe('DocumentService 署名权限（工单 36）', () => {
    * 而 ROLE_USER 在 init.sql 里就持有 document:edit。不堵这里，上面两道门等于白加。
    */
   describe('update() 同样不能伪造署名', () => {
+    /**
+     * 工单 31 收口后，`update()` 多了「作者本人 / admin 才能写」的授权判定，
+     * 所以「普通用户 PATCH 自己的文档」这组用例必须把作者设成调用者（USER_ID）。
+     * `create_by` 仍是别人（OTHER_ID）—— 那正是代传上传留下的真实形态：
+     * 作者是被署名者，创建人是当时按按钮的 admin。
+     */
     function makeUpdateService(existingAuthorIds: string[] = [ADMIN_ID, USER_ID, OTHER_ID]) {
       const harness = makeService(existingAuthorIds);
       harness.documentRepo.findOne.mockResolvedValue({
@@ -318,7 +325,7 @@ describe('DocumentService 署名权限（工单 36）', () => {
         summary: '',
         category_id: null,
         folder_id: null,
-        author_id: OTHER_ID,
+        author_id: USER_ID,
         operated_by: OTHER_ID,
         create_by: OTHER_ID,
         team_id: null,
@@ -370,7 +377,7 @@ describe('DocumentService 署名权限（工单 36）', () => {
         create_by: string;
         update_by: string | null;
       };
-      expect(saved.author_id).toBe(OTHER_ID); // 作者没被碰
+      expect(saved.author_id).toBe(USER_ID); // 作者没被碰（工单 31：非作者根本走不到这里）
       expect(saved.create_by).toBe(OTHER_ID); // 创建人没被改写
       expect(saved.update_by).toBeUndefined(); // 未被请求体注入
     });
@@ -378,20 +385,21 @@ describe('DocumentService 署名权限（工单 36）', () => {
     it('admin PATCH 代传 → author_id 换成被署名者，operated_by 记 admin', async () => {
       const { svc, documentRepo } = makeUpdateService();
 
-      await svc.update('7533717223832031232', { author_id: USER_ID } as never, admin);
+      // 原文作者是 USER_ID，admin 改成 OTHER_ID（真正的一次作者变更）
+      await svc.update('7533717223832031232', { author_id: OTHER_ID } as never, admin);
 
       const saved = documentRepo.save.mock.calls[0][0] as {
         author_id: string;
         operated_by: string;
       };
-      expect(saved.author_id).toBe(USER_ID);
+      expect(saved.author_id).toBe(OTHER_ID);
       expect(saved.operated_by).toBe(ADMIN_ID);
     });
 
     it('admin 代传改作者 → 审计日志里出现「修改作者」（否则事后查不出是谁改的）', async () => {
       const { svc, operation } = makeUpdateService();
 
-      await svc.update('7533717223832031232', { author_id: USER_ID } as never, admin);
+      await svc.update('7533717223832031232', { author_id: OTHER_ID } as never, admin);
 
       const entry = operation.record.mock.calls[0][0] as { detail: string; actor?: AuthUser };
       expect(entry.detail).toContain('修改作者');
@@ -408,7 +416,7 @@ describe('DocumentService 署名权限（工单 36）', () => {
         author_id: string;
         operated_by: string;
       };
-      expect(saved.author_id).toBe(OTHER_ID);
+      expect(saved.author_id).toBe(USER_ID);
       expect(saved.operated_by).toBe(OTHER_ID);
     });
   });
