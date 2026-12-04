@@ -486,8 +486,10 @@ CREATE TABLE IF NOT EXISTS kh_announcement (
     title VARCHAR(200) NOT NULL,                    -- 公告标题
     content TEXT NOT NULL,                          -- 公告正文（TEXT：正文可能较长）
     status SMALLINT NOT NULL DEFAULT 1,             -- 0 停用 / 1 启用（前端 enabled 由它映射）
-    publish_time TIMESTAMPTZ,                         -- 发布时间（NULL = 未发布）
-    expire_time TIMESTAMPTZ,                          -- 过期时间（NULL = 长期有效）
+    -- ADR 0007 / 工单 25 D1：公告的发布与过期是「业务日期」而非「时刻」。
+    -- 取 Asia/Shanghai 的日历日；DATE 类型天然无时区歧义。
+    publish_time DATE,                                -- 发布日（NULL = 未发布）
+    expire_time DATE,                                 -- 最后有效日（NULL = 长期有效）
     sort INT NOT NULL DEFAULT 0,                    -- 排序（同级置顶用）
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -498,11 +500,39 @@ CREATE TABLE IF NOT EXISTS kh_announcement (
 CREATE INDEX IF NOT EXISTS idx_kh_announcement_status ON kh_announcement(status) WHERE deleted = false;
 CREATE INDEX IF NOT EXISTS idx_kh_announcement_publish_time ON kh_announcement(publish_time DESC);
 
+-- 已有库的迁移（ADR 0007）：timestamptz → date，按 Asia/Shanghai 的日历日取值。
+-- 幂等：已经是 date 就不再转换。取上海日期而非 UTC 日期，否则「上海 08:00 前发布」
+-- 的公告会被记成前一天。
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_name = 'kh_announcement'
+          AND column_name = 'publish_time'
+          AND data_type = 'timestamp with time zone'
+    ) THEN
+        ALTER TABLE kh_announcement
+            ALTER COLUMN publish_time TYPE DATE
+            USING (publish_time AT TIME ZONE 'Asia/Shanghai')::date;
+    END IF;
+    IF EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_name = 'kh_announcement'
+          AND column_name = 'expire_time'
+          AND data_type = 'timestamp with time zone'
+    ) THEN
+        ALTER TABLE kh_announcement
+            ALTER COLUMN expire_time TYPE DATE
+            USING (expire_time AT TIME ZONE 'Asia/Shanghai')::date;
+    END IF;
+END $$;
+
 -- 种子公告（与 Mock 的 3 条对齐，切换通道后 UI 不空；第 3 条 status=0 用于验证「停用不出现在大盘」）
+-- 日期取业务时区的今天再减天数：直接写 `NOW() - INTERVAL` 会按 UTC session 时区隐式转 date。
 INSERT INTO kh_announcement (id, title, content, status, publish_time, sort) VALUES
-    (3000000000000000001, '知识库系统 v2 上线通知', '新版知识库已上线，新增智能搜索与在线文档能力，欢迎体验。', 1, NOW() - INTERVAL '2 day', 1),
-    (3000000000000000002, '信息安全月活动预告',     '本月将开展信息安全培训与钓鱼演练，请各位同事留意通知。', 1, NOW() - INTERVAL '5 day', 2),
-    (3000000000000000003, '旧版文档迁移完成',       '旧版文件服务器文档已全部迁移至知识库，原地址将停用。', 0, NOW() - INTERVAL '15 day', 3)
+    (3000000000000000001, '知识库系统 v2 上线通知', '新版知识库已上线，新增智能搜索与在线文档能力，欢迎体验。', 1, (NOW() AT TIME ZONE 'Asia/Shanghai')::date - 2, 1),
+    (3000000000000000002, '信息安全月活动预告',     '本月将开展信息安全培训与钓鱼演练，请各位同事留意通知。', 1, (NOW() AT TIME ZONE 'Asia/Shanghai')::date - 5, 2),
+    (3000000000000000003, '旧版文档迁移完成',       '旧版文件服务器文档已全部迁移至知识库，原地址将停用。', 0, (NOW() AT TIME ZONE 'Asia/Shanghai')::date - 15, 3)
 ON CONFLICT (id) DO NOTHING;
 
 -- 权限：公告管理（菜单 + 按钮）。⚠️ ID 现查现取，本段实施时的水位是 …0086，不预约号段。

@@ -191,9 +191,18 @@ function formatTime(iso: string): string {
   return new Date(iso).toLocaleString('zh-CN', { hour12: false })
 }
 
-/** 公告卡片只显示日期（时间精度对公告没有意义，反而占宽） */
-function formatDate(iso: string): string {
-  const d = new Date(iso)
+/**
+ * 展示日期。公告卡片只显示日期 —— 时间精度对公告没有意义，反而占宽。
+ *
+ * `publishTime` 是业务日期（`'YYYY-MM-DD'`，ADR 0007），原样返回。
+ * 不能交给 `new Date()` —— 它把纯日期串当 **UTC 零点**，在 UTC+8 之外的时区
+ * 会退到前一天（例如 UTC-5 的用户看到 12-30 而不是 12-31）。
+ *
+ * 回退值 `createdAt` 是 ISO 时刻，取本地日期部分。
+ */
+function formatDate(value: string): string {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value
+  const d = new Date(value)
   const p = (n: number): string => String(n).padStart(2, '0')
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
 }

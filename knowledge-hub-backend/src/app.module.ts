@@ -1,3 +1,6 @@
+// 副作用 import，必须排在最前：在任何 pg 连接池创建之前覆盖 date 的解析方式。
+// 详见 ./common/pg-types.ts（date 返回 'YYYY-MM-DD' 字符串，而不是本地零点的 Date）。
+import './common/pg-types';
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';

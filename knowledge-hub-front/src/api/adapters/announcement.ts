@@ -32,10 +32,18 @@ export interface BackendAnnouncementPage {
 /**
  * 行 → 视图对象。
  *
- * ⚠️ 时间一律走 `new Date(x).toISOString()`，与其余 adapter 保持一致 ——
- * 全站 `created_at` 的展示存在「早 8 小时」的既有偏差（后端 timestamp 无时区，
- * pg 按本地解析后再 toISOString），本模块**不单独修**：只修一处会让公告时间与
- * 文档/操作日志的时间对不上，反而更困惑。统一修需要单开「时间语义统一」工单。
+ * ## `created_at` 仍走 `new Date(x).toISOString()`
+ *
+ * 它是**审计时刻**（ADR 0007 的 B 类），保持与其余 adapter 一致。全站
+ * `created_at` 的展示存在「早 8 小时」的既有偏差，本模块不单独修 —— 只修一处会让
+ * 公告时间与文档/操作日志的时间对不上，反而更困惑。
+ *
+ * ## `publish_time` / `expire_time` **不转 Date**
+ *
+ * 它们是**业务日期**（ADR 0007 的 A 类），后端返回 `'YYYY-MM-DD'` 字符串。
+ * 若在这里走 `new Date('2026-12-31').toISOString()`，会被当成 **UTC 零点**，
+ * 再按北京时间格式化就变成 `2026-12-31 08:00` —— 凭空多出 8 小时，
+ * 而且「过期日」的语义会被悄悄挪走。所以原样透传，由展示层按日期格式化。
  */
 export function mapAnnouncement(b: BackendAnnouncement): Announcement {
   return {
@@ -44,8 +52,8 @@ export function mapAnnouncement(b: BackendAnnouncement): Announcement {
     content: b.content,
     enabled: b.status === 1,
     createdAt: new Date(b.created_at).toISOString(),
-    publishTime: b.publish_time ? new Date(b.publish_time).toISOString() : undefined,
-    expireTime: b.expire_time ? new Date(b.expire_time).toISOString() : undefined,
+    publishTime: b.publish_time ?? undefined,
+    expireTime: b.expire_time ?? undefined,
     sort: b.sort,
   }
 }

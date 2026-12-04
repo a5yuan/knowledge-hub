@@ -52,8 +52,19 @@ function onReset(): void {
   void loadList()
 }
 
-function formatDateTime(iso: string): string {
-  return new Date(iso).toLocaleString('zh-CN', { hour12: false })
+/**
+ * 展示「发布日」。
+ *
+ * `publishTime` 是业务日期（`'YYYY-MM-DD'`，ADR 0007），直接显示，**不能**走 `new Date()`——
+ * 那会当成 UTC 零点，再 `toLocaleString` 就变成 `2026/12/31 08:00:00`，凭空多 8 小时。
+ *
+ * 回退值 `createdAt` 是审计时刻（ISO），取它在本地的日期部分即可。
+ */
+function formatPublishDate(value: string): string {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value
+  const d = new Date(value)
+  const p = (n: number): string => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
 }
 
 // ---------- 新建 / 编辑 ----------
@@ -192,7 +203,7 @@ onMounted(() => {
       </el-table-column>
       <el-table-column label="发布时间" width="190">
         <template #default="{ row }">
-          {{ formatDateTime(row.publishTime ?? row.createdAt) }}
+          {{ formatPublishDate(row.publishTime ?? row.createdAt) }}
         </template>
       </el-table-column>
       <el-table-column label="操作" width="200" fixed="right">

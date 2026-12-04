@@ -8,14 +8,20 @@ import { UpdateAnnouncementDto } from './dto/update-announcement.dto';
 import { QueryAnnouncementDto } from './dto/query-announcement.dto';
 import { normalizeSnowflakeId } from '../common/utils/snowflake-id.util';
 import { OperationService } from '../operation/operation.service';
+import { BUSINESS_TODAY_SQL } from '../common/utils/business-date';
 import type { AuthUser } from '../auth/interfaces/auth-user.interface';
 
 /**
  * 公告服务（21 号工单）。
  *
- * **时区说明**：25 号工单已把时间列统一为 `timestamptz`，列里存的是真实绝对时刻，
- * 所以本模块所有时间比较都在 SQL 内完成（`NOW()` 对 `publish_time` / `expire_time`）
- * 是安全的：`NOW()` 与列值都是绝对时刻，不存在「本地边界 vs UTC 字面」的错位。
+ * **时间语义**（ADR 0007 / 工单 25 D1 定为「按天」）：
+ * `publish_time` / `expire_time` 是 `date`，取的是 **Asia/Shanghai 的日历日**。
+ * 比较一律用 `BUSINESS_TODAY_SQL`（`(NOW() AT TIME ZONE 'Asia/Shanghai')::date`），
+ * **不能用 `CURRENT_DATE`** —— DB session 时区是 `Etc/UTC`，那会差 8 小时，
+ * 导致「今天的公告晚 8 小时才出现」「过期的公告多挂 8 小时」。
+ *
+ * 过期语义是「**最后有效的那一天**」，所以判据是 `expire_time >= 今天`（含等号）：
+ * `expire_time = 2026-12-31` 表示 12-31 当天仍可见，1 月 1 日零点起消失。
  */
 @Injectable()
 export class AnnouncementService {
@@ -50,8 +56,15 @@ export class AnnouncementService {
             qb.andWhere('a.status = :status', { status: enabled ? 1 : 0 });
         }
         if (enabled === true) {
-            qb.andWhere('(a.expire_time IS NULL OR a.expire_time > NOW())');
-            qb.andWhere('(a.publish_time IS NULL OR a.publish_time <= NOW())');
+            // 过期语义是「最后有效的那一天」→ 用 >=（含等号）。
+            // 原实现是 `expire_time > NOW()`，在时刻语义下正确；改按天后必须换成日期比较，
+            // 否则 `expire_time = 今天` 会因为「今天 00:00 不 > 现在」而被误判为已过期。
+            qb.andWhere(
+                `(a.expire_time IS NULL OR a.expire_time >= ${BUSINESS_TODAY_SQL})`,
+            );
+            qb.andWhere(
+                `(a.publish_time IS NULL OR a.publish_time <= ${BUSINESS_TODAY_SQL})`,
+            );
         }
         if (title !== undefined) {
             qb.andWhere('a.title LIKE :title', { title: `%${title}%` });
@@ -75,11 +88,14 @@ export class AnnouncementService {
     }
 
     /**
-     * 新建公告：`publish_time` 缺省立即发布（`NOW()`）。
+     * 新建公告：`publish_time` 缺省为**业务时区的今天**（立即发布）。
      *
-     * 用 QueryBuilder 而非 `repo.save()`：需要在 INSERT 里塞 SQL 表达式 `NOW()`，
-     * 而 `save()` 只能传 JS 值。（列已是 `timestamptz`，传 `new Date()` 也不会错，
-     * 只是 `NOW()` 能表达「不关心具体时刻、由 DB 定」的意图。）
+     * 用 QueryBuilder 而非 `repo.save()`：需要在 INSERT 里塞 SQL 表达式，
+     * 而 `save()` 只能传 JS 值。
+     *
+     * 写成 `(NOW() AT TIME ZONE 'Asia/Shanghai')::date` 而不是 `CURRENT_DATE`：
+     * session 时区是 UTC，`CURRENT_DATE` 在北京时间 00:00~08:00 这段会返回昨天，
+     * 公告就会「发布时显示成昨天」。
      */
     async create(dto: CreateAnnouncementDto, user?: AuthUser) {
         const id = this.snowflake.generate();
@@ -95,7 +111,7 @@ export class AnnouncementService {
                 content: dto.content,
                 status,
                 sort: dto.sort ?? 0,
-                publish_time: () => 'NOW()',
+                publish_time: () => BUSINESS_TODAY_SQL,
                 create_by: user?.userId ?? null,
                 update_by: user?.userId ?? null,
                 // created_at / updated_at / expire_time / deleted 交给 DDL 默认值

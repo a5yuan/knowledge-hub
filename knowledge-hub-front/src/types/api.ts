@@ -169,12 +169,16 @@ export interface Announcement {
   enabled: boolean
   createdAt: string
   /**
-   * 发布时间（21 号工单后端扩展字段，Mock 无）。
+   * 发布**日期**（21 号工单后端扩展字段，Mock 无）。形态是 `'YYYY-MM-DD'`。
    * 为空表示「未发布」—— 前台的 `?enabled=true` 不会返回这种。
+   *
+   * ⚠️ 这是业务日期不是时刻（ADR 0007）：**不要** `new Date(x)`，
+   * 那会按 UTC 零点解析，再按北京时间显示就多出 08:00。
    */
   publishTime?: string
   /**
-   * 过期时间（21 号工单后端扩展字段，空 = 长期有效）。
+   * 过期**日期**（21 号工单后端扩展字段，空 = 长期有效）。形态 `'YYYY-MM-DD'`，
+   * 语义是「最后有效的那一天」（当天仍可见）。
    * 注意：过期过滤在**后端**做，前端不要再判一次，否则两处口径会漂移。
    */
   expireTime?: string
