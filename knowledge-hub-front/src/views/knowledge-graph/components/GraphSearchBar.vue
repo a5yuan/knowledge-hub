@@ -77,7 +77,7 @@ const DATE_GAP_TIP = 'Neo4j 节点无时间属性，日期筛选待后端支持'
 }
 
 .date-sep {
-  color: #909399;
+  color: var(--kh-text-secondary);
 }
 
 .second {

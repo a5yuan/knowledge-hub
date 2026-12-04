@@ -173,7 +173,7 @@ async function loadMyStats(): Promise<MyStats> {
 }
 
 .readonly-value {
-  color: #606266;
+  color: var(--kh-text-regular);
 }
 
 .stat-grid {
@@ -185,19 +185,19 @@ async function loadMyStats(): Promise<MyStats> {
 .stat-value {
   font-size: 26px;
   font-weight: 600;
-  color: #303133;
+  color: var(--kh-text-primary);
 }
 
 .stat-label {
   margin-top: 4px;
   font-size: 13px;
-  color: #909399;
+  color: var(--kh-text-secondary);
 }
 
 .stat-note {
   margin: 12px 0 0;
   font-size: 12px;
-  color: #c0c4cc;
+  color: var(--kh-text-disabled);
 }
 
 .pwd-card {

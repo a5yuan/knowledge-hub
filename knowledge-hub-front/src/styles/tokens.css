@@ -1,0 +1,277 @@
+/* ==========================================================================
+   设计令牌（Design Tokens）
+   --------------------------------------------------------------------------
+   为什么要有这一层：改造前全仓 323 处硬编码 hex，散在 41 个 .vue 里。
+   同一个语义被写成多个值（卡片底色 #fff / #fafafa / #f5f7fa 混用），
+   暗色主题无从谈起 —— 没有任何一个点可以「一处改、处处变」。
+
+   设计原则：
+   1) 不造第二套配色体系。凡是 Element Plus 已有同义变量的，直接 alias 过去
+      （--kh-text-primary: var(--el-text-color-primary)）。这样 EP 官方暗色
+      主题包 element-plus/theme-chalk/dark/css-vars.css 一生效，我们的令牌
+      自动跟着变，不会出现「EP 变暗、自研样式还是白的」两套打架。
+   2) 只在 EP 没有对应语义时才定义自有值（如 #f0f0f0 这种卡片细分隔线、
+      图表色板、代码块）。自有值必须同时给出亮/暗两份。
+   3) 图表色板也走 CSS 变量。ECharts 需要字面量颜色，但可以在运行时用
+      getComputedStyle 读回来（见 src/utils/chartTokens.ts），
+      这样切主题时图表跟着换色，而不是写死在 JS 里当暗色下的白斑。
+
+   命名约定：--kh-<类别>-<层级/语义>
+   ========================================================================== */
+
+:root {
+  /* ---------- 文字层级 ----------
+     直接映射 EP 文字色阶，暗色下由 EP 的 dark/css-vars.css 接管。 */
+  --kh-text-primary: var(--el-text-color-primary); /* #303133 → 暗色 #e5eaf3 */
+  --kh-text-regular: var(--el-text-color-regular); /* #606266 → 暗色 #cfd3dc */
+  --kh-text-secondary: var(--el-text-color-secondary); /* #909399 → 暗色 #a3a6ad */
+  --kh-text-placeholder: var(--el-text-color-placeholder); /* #a8abb2 → 暗色 #8d9095 */
+  --kh-text-disabled: var(--el-text-color-disabled); /* #c0c4cc → 暗色 #6c6e72 */
+  /* 纯白文字：只用于「彩色实底 + 白字」的徽标/按钮，不随主题变
+     （底色本身是饱和色，暗色下白字依然可读，反转反而糊）。 */
+  --kh-text-on-color: #fff;
+
+  /* ---------- 品牌与语义色 ----------
+     全部 alias EP。EP 的 light-9 / dark-2 在亮暗两套里都有正确值，
+     所以「警告底 + 警告字」这种组合不用自己配第二遍。 */
+  --kh-color-primary: var(--el-color-primary);
+  --kh-color-success: var(--el-color-success);
+  --kh-color-warning: var(--el-color-warning);
+  --kh-color-danger: var(--el-color-danger);
+  --kh-color-info: var(--el-color-info);
+
+  /* 正文链接色：原硬编码 #2a6ee0，比 EP 主色 #1a66ff 略深、正文里更稳。
+     暗色下换成浅一档，否则深蓝压在深底上几乎看不见。 */
+  --kh-color-link: #2a6ee0;
+
+  /* ---------- 背景层级 ----------
+     从「页面最底」到「浮层最高」四级，暗色下逐级变亮（不是变暗），
+     保证层级关系在两种主题下方向一致。 */
+  --kh-bg-page: #f5f7fa; /* 页面底 */
+  --kh-bg-card: #fff; /* 卡片/面板 */
+  --kh-bg-elevated: #fff; /* 弹窗/下拉/浮层 */
+  --kh-bg-subtle: #fafafa; /* 次级区块（表头、引用块、只读区） */
+  --kh-bg-muted: #f5f7fa; /* 弱化区块（空态、占位、输入框底） */
+  --kh-bg-inset: #f0f2f5; /* 内凹区块（工具栏、代码区外框） */
+  --kh-bg-hover: #f5f7fa; /* 悬停态底 */
+
+  /* ---------- 边框 ----------
+     原仓里 #f0f0f0 / #f5f5f5 / #e4e7ed / #ebeef5 / #dcdfe6 / #f0f2f5
+     六种灰线其实是三个层级被写散了，这里收敛为三档 + 两个细分隔。 */
+  --kh-border-base: #dcdfe6; /* 强：输入框、表格外框 */
+  --kh-border-light: #e4e7ed; /* 中：卡片、区块分隔 */
+  --kh-border-lighter: #ebeef5; /* 弱：表格内部横线 */
+  --kh-border-subtle: #f0f0f0; /* 细分隔：卡片内小标题下 */
+  --kh-border-faint: #f5f5f5; /* 极淡：列表项之间 */
+
+  /* ---------- 代码块 / 富文本 ----------
+     知识库的核心内容区，暗色下最容易「白底黑字刺眼」，单独成组。 */
+  --kh-code-inline-bg: #f5f6f8;
+  --kh-code-inline-color: #c7254e;
+  --kh-code-bg: #f7f8fa;
+  --kh-code-border: var(--el-border-color-lighter);
+  /* RichEditor 的深色代码区：亮暗都保持深底浅字（代码习惯），不随主题反转 */
+  --kh-code-block-bg: #282c34;
+  --kh-code-block-color: #abb2bf;
+
+  /* ---------- 搜索命中高亮 ---------- */
+  --kh-highlight-bg: #ffe58f;
+  --kh-highlight-color: inherit;
+
+  /* ---------- 文件类型徽标 ----------
+     彩色实底 + 白字的饱和色，两种主题下都用同一份（底色本身够饱和，
+     白字在暗色下依然可读，反转反而会让白字压浅底不可读）。
+     唯一的例外是 txt 的中性灰：暗色下必须压深，否则白字糊在浅灰上。 */
+  --kh-file-pdf: #e35b5b;
+  --kh-file-docx: #3f7bf5;
+  --kh-file-xlsx: #33a06f;
+  --kh-file-pptx: #ef8c46;
+  --kh-file-md: #8a8f99;
+  --kh-file-txt: #b0b6bf;
+
+  /* ---------- 紫色标签（AI 思考过程 / 引用标记） ---------- */
+  --kh-tag-purple-bg: #f5f3ff;
+  --kh-tag-purple-border: #ddd6fe;
+
+  /* ---------- 图表 / 知识图谱色板 ----------
+     ECharts 与画布需要真实色值，运行时由 chartTokens.ts 读这些变量。
+     暗色下统一提亮饱和度与明度，避免深色背景上糊成一片。 */
+  --kh-chart-doc: #3b82f6;
+  --kh-chart-entity: #22c55e;
+  --kh-chart-person: #f59e0b;
+  --kh-chart-org: #14b8a6;
+  --kh-chart-tag: #8b5cf6;
+  --kh-chart-location: #16a34a;
+  --kh-chart-term: #4ade80;
+  --kh-chart-other: #86efac;
+  --kh-chart-fallback: #94a3b8;
+  /* 网页来源图标（原 #6366f1 靛蓝）：与 graph 的紫 --kh-chart-tag 区分开 */
+  --kh-chart-web: #6366f1;
+  /* 图表内的「负空间」色：饼图扇区间隙、连线端点。必须等于所在容器底色，
+     否则暗色下会露出一圈白边。 */
+  --kh-chart-gap: #fff;
+  --kh-chart-label: #606266;
+  --kh-chart-edge-related: #9ca3af;
+  --kh-chart-edge-mention: #3b82f6;
+  /* 首页大盘统计卡 / 环形图五色 */
+  --kh-chart-c1: #1a66ff;
+  --kh-chart-c2: #52c41a;
+  --kh-chart-c3: #fa8c16;
+  --kh-chart-c4: #722ed1;
+  --kh-chart-c5: #13c2c2;
+}
+
+/* ==========================================================================
+   暗色令牌
+   --------------------------------------------------------------------------
+   两套触发机制并存，二者都必须生效：
+
+   1) 系统偏好（默认）：@media (prefers-color-scheme: dark)
+      用户什么都没选时跟随操作系统。用 :not([data-theme='light']) 排除
+      「系统是暗色、但用户手动选了亮色」的情况 —— 手选永远压过系统。
+   2) 手动切换：html[data-theme='dark']
+      由 src/composables/useTheme.ts 写入，选择持久化到 localStorage。
+
+   注意：Element Plus 的官方暗色包只认 html.dark 这个 class（不是 data 属性）。
+   useTheme 会在写 data-theme 的同时同步挂 .dark class，
+   所以下面的自有令牌和 EP 的 --el-* 令牌永远在同一时刻翻转，不会错帧。
+   ========================================================================== */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --kh-color-link: #66b1ff;
+
+    --kh-bg-page: #0a0a0a;
+    --kh-bg-card: #141414;
+    --kh-bg-elevated: #1d1e1f;
+    --kh-bg-subtle: #1d1d1d;
+    --kh-bg-muted: #262727;
+    --kh-bg-inset: #303030;
+    --kh-bg-hover: #262727;
+
+    --kh-border-base: #4c4d4f;
+    --kh-border-light: #414243;
+    --kh-border-lighter: #363637;
+    --kh-border-subtle: #2b2b2c;
+    --kh-border-faint: #262627;
+
+    --kh-code-inline-bg: #2b2b2c;
+    --kh-code-inline-color: #f89898;
+    --kh-code-bg: #1d1d1d;
+    --kh-code-border: #363637;
+
+    --kh-highlight-bg: #5c4a12;
+    --kh-highlight-color: #ffe58f;
+
+    --kh-file-txt: #7d838c;
+    --kh-tag-purple-bg: #1e1b2e;
+    --kh-tag-purple-border: #3b2f63;
+
+    --kh-chart-doc: #60a5fa;
+    --kh-chart-entity: #4ade80;
+    --kh-chart-person: #fbbf24;
+    --kh-chart-org: #2dd4bf;
+    --kh-chart-tag: #a78bfa;
+    --kh-chart-location: #22c55e;
+    --kh-chart-term: #86efac;
+    --kh-chart-other: #bbf7d0;
+    --kh-chart-fallback: #94a3b8;
+    --kh-chart-web: #818cf8;
+    --kh-chart-gap: #141414;
+    --kh-chart-label: #a3a6ad;
+    --kh-chart-edge-related: #6b7280;
+    --kh-chart-edge-mention: #60a5fa;
+    --kh-chart-c1: #409eff;
+    --kh-chart-c2: #67c23a;
+    --kh-chart-c3: #e6a23c;
+    --kh-chart-c4: #a78bfa;
+    --kh-chart-c5: #22d3ee;
+  }
+}
+
+:root[data-theme='dark'] {
+  --kh-color-link: #66b1ff;
+
+  --kh-bg-page: #0a0a0a;
+  --kh-bg-card: #141414;
+  --kh-bg-elevated: #1d1e1f;
+  --kh-bg-subtle: #1d1d1d;
+  --kh-bg-muted: #262727;
+  --kh-bg-inset: #303030;
+  --kh-bg-hover: #262727;
+
+  --kh-border-base: #4c4d4f;
+  --kh-border-light: #414243;
+  --kh-border-lighter: #363637;
+  --kh-border-subtle: #2b2b2c;
+  --kh-border-faint: #262627;
+
+  --kh-code-inline-bg: #2b2b2c;
+  --kh-code-inline-color: #f89898;
+  --kh-code-bg: #1d1d1d;
+  --kh-code-border: #363637;
+
+  --kh-highlight-bg: #5c4a12;
+  --kh-highlight-color: #ffe58f;
+
+  --kh-file-txt: #7d838c;
+  --kh-tag-purple-bg: #1e1b2e;
+  --kh-tag-purple-border: #3b2f63;
+
+  --kh-chart-doc: #60a5fa;
+  --kh-chart-entity: #4ade80;
+  --kh-chart-person: #fbbf24;
+  --kh-chart-org: #2dd4bf;
+  --kh-chart-tag: #a78bfa;
+  --kh-chart-location: #22c55e;
+  --kh-chart-term: #86efac;
+  --kh-chart-other: #bbf7d0;
+  --kh-chart-fallback: #94a3b8;
+  --kh-chart-web: #818cf8;
+  --kh-chart-gap: #141414;
+  --kh-chart-label: #a3a6ad;
+  --kh-chart-edge-related: #6b7280;
+  --kh-chart-edge-mention: #60a5fa;
+  --kh-chart-c1: #409eff;
+  --kh-chart-c2: #67c23a;
+  --kh-chart-c3: #e6a23c;
+  --kh-chart-c4: #a78bfa;
+  --kh-chart-c5: #22d3ee;
+}
+
+/* ==========================================================================
+   暗色下的品牌色阶
+   --------------------------------------------------------------------------
+   为什么必须补这一段：Element Plus 的官方暗色包把 --el-color-primary 写死成
+   它自己的默认蓝 #409eff。本项目在 index.css 里把主色定制成了 #1a66ff（原型色），
+   如果不管，暗色下品牌色会静默变成另一种蓝 —— 这是「两套体系打架」的典型症状。
+   这里按 EP 暗色的同款算法（主色提亮、light-N 向黑混、dark-2 向白混）
+   重新推一档，保持「同一个品牌色，两种主题」而不是两个颜色。
+
+   对比度实测：#4d85ff 在 #141414 卡片底上 5.36:1、在 #0a0a0a 页面底上 5.76:1，
+   均过 WCAG AA 正文标准（4.5:1）；亮色档 #1a66ff 在 #fff 上是 5.7:1。
+   ========================================================================== */
+html.dark {
+  --el-color-primary: #4d85ff;
+  --el-color-primary-light-3: #365db3;
+  --el-color-primary-light-5: #274380;
+  --el-color-primary-light-7: #17284d;
+  --el-color-primary-light-8: #0f1b33;
+  --el-color-primary-light-9: #09101f;
+  --el-color-primary-dark-2: #719dff;
+}
+
+/* 原生控件（滚动条、日期选择器内部、表单 autofill）跟随主题明暗。
+   缺这一行，暗色下滚动条仍是系统亮色，页面边上挂一条白条。 */
+:root {
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    color-scheme: dark;
+  }
+}

@@ -77,11 +77,11 @@ function formatTime(iso: string): string {
 .panel-title {
   font-size: 15px;
   font-weight: 600;
-  color: #303133;
+  color: var(--kh-text-primary);
 }
 
 .panel-icon {
-  color: #909399;
+  color: var(--kh-text-secondary);
   cursor: pointer;
 }
 
@@ -107,7 +107,7 @@ function formatTime(iso: string): string {
 }
 
 .session-item:hover {
-  background: #f5f7fa;
+  background: var(--kh-bg-muted);
 }
 
 .session-item.active {
@@ -129,7 +129,7 @@ function formatTime(iso: string): string {
   white-space: nowrap;
   font-size: 13px;
   font-weight: 600;
-  color: #303133;
+  color: var(--kh-text-primary);
 }
 
 .session-item.active .item-title {
@@ -138,14 +138,14 @@ function formatTime(iso: string): string {
 
 .item-time {
   font-size: 12px;
-  color: #909399;
+  color: var(--kh-text-secondary);
   flex-shrink: 0;
 }
 
 .item-preview {
   margin-top: 4px;
   font-size: 12px;
-  color: #909399;
+  color: var(--kh-text-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

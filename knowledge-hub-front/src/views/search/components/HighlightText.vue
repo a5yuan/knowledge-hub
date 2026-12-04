@@ -28,7 +28,7 @@ const parts = computed(() => {
 
 <style scoped>
 mark.hl {
-    background: #ffe58f;
+    background: var(--kh-highlight-bg);
     color: inherit;
     padding: 0 1px;
     border-radius: 2px;

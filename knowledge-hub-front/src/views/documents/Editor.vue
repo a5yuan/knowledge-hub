@@ -288,12 +288,12 @@ onBeforeUnmount(() => {
 .content-editor :deep(.el-textarea__inner) {
   min-height: 360px;
   padding: 16px;
-  background: #fafafa;
+  background: var(--kh-bg-subtle);
   border-radius: 4px;
 }
 
 .editor-page {
-  background: #fff;
+  background: var(--kh-bg-card);
   border-radius: 6px;
   padding: 16px 20px;
   min-height: calc(100vh - 120px);
@@ -306,7 +306,7 @@ onBeforeUnmount(() => {
   align-items: flex-start;
   gap: 16px;
   padding-bottom: 16px;
-  border-bottom: 1px solid #f0f2f5;
+  border-bottom: 1px solid var(--kh-border-faint);
   margin-bottom: 16px;
 }
 
@@ -323,7 +323,7 @@ onBeforeUnmount(() => {
 .title-input :deep(.el-input__inner) {
   font-size: 20px;
   font-weight: 600;
-  color: #303133;
+  color: var(--kh-text-primary);
 }
 
 .meta-line {
@@ -332,7 +332,7 @@ onBeforeUnmount(() => {
   gap: 12px;
   margin-top: 4px;
   font-size: 12px;
-  color: #909399;
+  color: var(--kh-text-secondary);
 }
 
 .save-state {
@@ -345,7 +345,7 @@ onBeforeUnmount(() => {
 }
 
 .save-state.saved {
-  color: #67c23a;
+  color: var(--el-color-success);
 }
 
 .save-state.saving {
@@ -353,7 +353,7 @@ onBeforeUnmount(() => {
 }
 
 .save-state.dirty {
-  color: #909399;
+  color: var(--kh-text-secondary);
 }
 
 .state-dot {

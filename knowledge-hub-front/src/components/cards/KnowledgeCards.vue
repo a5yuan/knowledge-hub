@@ -39,9 +39,9 @@ withDefaults(
 
 <style scoped>
 .kc {
-  border: 1px solid #f0f0f0;
+  border: 1px solid var(--kh-border-subtle);
   border-radius: 8px;
-  background: #fff;
+  background: var(--kh-bg-card);
   padding: 10px 12px;
 }
 
@@ -54,12 +54,12 @@ withDefaults(
 }
 
 .kc-count {
-  color: #303133;
+  color: var(--kh-text-primary);
   flex-shrink: 0;
 }
 
 .kc-query {
-  color: #909399;
+  color: var(--kh-text-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -69,7 +69,7 @@ withDefaults(
 .kc-empty {
   margin: 8px 0 0;
   font-size: 12px;
-  color: #909399;
+  color: var(--kh-text-secondary);
 }
 
 .kc-list {
@@ -82,10 +82,10 @@ withDefaults(
 }
 
 .kc-item {
-  border: 1px solid #f5f5f5;
+  border: 1px solid var(--kh-border-faint);
   border-radius: 6px;
   padding: 8px 10px;
-  background: #fafafa;
+  background: var(--kh-bg-subtle);
 }
 
 .kc-item:hover {
@@ -94,7 +94,7 @@ withDefaults(
 
 .kc-name {
   font-size: 13px;
-  color: #303133;
+  color: var(--kh-text-primary);
   font-weight: 500;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -105,7 +105,7 @@ withDefaults(
   margin-top: 4px;
   font-size: 12px;
   line-height: 1.6;
-  color: #606266;
+  color: var(--kh-text-regular);
   display: -webkit-box;
   -webkit-line-clamp: 2;
   line-clamp: 2;

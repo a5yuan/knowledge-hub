@@ -1,13 +1,22 @@
 <script lang="ts">
 import type { GraphNode } from '@/api/graph'
 
-/** 原型图例色板（与 knowledge-graph 全景页共用，12 号工单抽取为共享组件） */
-export const GRAPH_CATEGORIES = [
-  { name: '文档', color: '#3b82f6' },
-  { name: '知识点', color: '#22c55e' },
-  { name: '人物', color: '#f59e0b' },
-  { name: '组织', color: '#14b8a6' },
-  { name: '标签', color: '#8b5cf6' },
+/**
+ * 原型图例色板（与 knowledge-graph 全景页共用，12 号工单抽取为共享组件）。
+ *
+ * 这里只保留「分类名 + 取色键」，实际色值在运行时从 tokens.css 的
+ * --kh-chart-* 读（见 useChartPalette）。原先写死 hex 的后果：
+ * 暗色主题下这五个色值不变，深底上深蓝/深绿节点几乎看不见。
+ * 图例组件也用 chartKey 取色，保证「图例颜色 === 画布节点颜色」。
+ */
+export type GraphCategoryKey = 'doc' | 'entity' | 'person' | 'org' | 'tag'
+
+export const GRAPH_CATEGORIES: { name: string; chartKey: GraphCategoryKey }[] = [
+  { name: '文档', chartKey: 'doc' },
+  { name: '知识点', chartKey: 'entity' },
+  { name: '人物', chartKey: 'person' },
+  { name: '组织', chartKey: 'org' },
+  { name: '标签', chartKey: 'tag' },
 ]
 
 export function graphCategoryIndex(n: Pick<GraphNode, 'kind' | 'entityType'>): number {
@@ -24,6 +33,7 @@ export default {}
 import { computed, ref } from 'vue'
 import type { EChartsCoreOption } from 'echarts/core'
 import VChart from './VChart.vue'
+import { useChartPalette } from '@/utils/chartTokens'
 // GraphNode 已在上方 <script lang="ts"> 导入（双块共享模块作用域，勿重复导入）
 import type { GraphEdge } from '@/api/graph'
 
@@ -44,6 +54,9 @@ const props = withDefaults(
 )
 
 const chartRef = ref<InstanceType<typeof VChart>>()
+
+/** 画布配色跟随主题（暗色下节点/连线/标签色整体提亮） */
+const { palette } = useChartPalette()
 
 const graphOption = computed<EChartsCoreOption>(() => ({
   tooltip: {
@@ -66,7 +79,7 @@ const graphOption = computed<EChartsCoreOption>(() => ({
       force: props.mini
         ? { repulsion: 220, edgeLength: [40, 90], gravity: 0.08 }
         : { repulsion: 150, edgeLength: [40, 110], gravity: 0.06 },
-      categories: GRAPH_CATEGORIES.map((c) => ({ name: c.name, itemStyle: { color: c.color } })),
+      categories: GRAPH_CATEGORIES.map((c) => ({ name: c.name, itemStyle: { color: palette.value[c.chartKey] } })),
       data: props.nodes.map((n) => ({
         id: n.id,
         name: n.name,
@@ -81,12 +94,12 @@ const graphOption = computed<EChartsCoreOption>(() => ({
         kind: e.kind,
         relation: e.relation,
         lineStyle: e.kind === 'related'
-          ? { type: 'dashed', color: '#9ca3af', width: 1.2 }
-          : { color: '#3b82f6', width: 1.6 },
+          ? { type: 'dashed', color: palette.value.edgeRelated, width: 1.2 }
+          : { color: palette.value.edgeMention, width: 1.6 },
       })),
       edgeSymbol: ['none', 'arrow'],
       edgeSymbolSize: 7,
-      label: { show: true, position: 'right', fontSize: props.mini ? 10 : 11, color: '#606266' },
+      label: { show: true, position: 'right', fontSize: props.mini ? 10 : 11, color: palette.value.label },
       emphasis: { focus: 'adjacency', lineStyle: { width: 3 } },
       left: 10,
       right: 10,

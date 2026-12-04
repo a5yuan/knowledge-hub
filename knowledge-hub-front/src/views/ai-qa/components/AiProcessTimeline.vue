@@ -308,7 +308,7 @@ function toggle(item: AiTimelineItem): void {
   top: 22px;
   bottom: 0;
   width: 1px;
-  background: #e4e7ed;
+  background: var(--kh-border-light);
 }
 
 .tl-row:last-child .tl-rail::after {
@@ -319,8 +319,8 @@ function toggle(item: AiTimelineItem): void {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  border: 2px solid #c0c4cc;
-  background: #fff;
+  border: 2px solid var(--kh-border-base);
+  background: var(--kh-bg-card);
   position: relative;
   z-index: 1;
 }
@@ -347,8 +347,8 @@ function toggle(item: AiTimelineItem): void {
 .tl-card {
   flex: 1;
   min-width: 0;
-  background: #fff;
-  border: 1px solid #ececec;
+  background: var(--kh-bg-card);
+  border: 1px solid var(--kh-border-faint);
   border-radius: 8px;
   overflow: hidden;
 }
@@ -369,21 +369,21 @@ function toggle(item: AiTimelineItem): void {
 }
 
 .card-head.toggle:hover {
-  background: #fafafa;
+  background: var(--kh-bg-subtle);
 }
 
 .head-title {
   font-weight: 600;
-  color: #303133;
+  color: var(--kh-text-primary);
 }
 
 .head-label {
-  color: #909399;
+  color: var(--kh-text-secondary);
 }
 
 .head-state {
   font-weight: 600;
-  color: #303133;
+  color: var(--kh-text-primary);
 }
 
 .head-state:not(.done) {
@@ -392,19 +392,19 @@ function toggle(item: AiTimelineItem): void {
 }
 
 .head-text {
-  color: #303133;
+  color: var(--kh-text-primary);
 }
 
 .head-count {
   margin-left: auto;
   font-size: 12px;
-  color: #909399;
+  color: var(--kh-text-secondary);
 }
 
 /* 无计数时箭头推到最右；有计数时紧随计数 */
 .fold-arrow {
   margin-left: auto;
-  color: #909399;
+  color: var(--kh-text-secondary);
   font-size: 12px;
 }
 
@@ -414,7 +414,7 @@ function toggle(item: AiTimelineItem): void {
 
 .card-body {
   padding: 0 12px 10px;
-  border-top: 1px solid #f5f5f5;
+  border-top: 1px solid var(--kh-border-faint);
   padding-top: 8px;
 }
 
@@ -431,13 +431,13 @@ function toggle(item: AiTimelineItem): void {
 }
 
 .kv-label {
-  color: #909399;
+  color: var(--kh-text-secondary);
   flex-shrink: 0;
   width: 62px;
 }
 
 .kv-value {
-  color: #303133;
+  color: var(--kh-text-primary);
 }
 
 .scope {
@@ -447,16 +447,16 @@ function toggle(item: AiTimelineItem): void {
 }
 
 .scope-off {
-  color: #c0c4cc;
+  color: var(--kh-text-disabled);
 }
 
 .scope-tip {
-  color: #909399;
+  color: var(--kh-text-secondary);
 }
 
 .reasoning-text {
   font-size: 12px;
-  color: #71717a;
+  color: var(--kh-text-secondary);
   white-space: pre-wrap;
   font-style: italic;
   max-height: 160px;
@@ -467,7 +467,7 @@ function toggle(item: AiTimelineItem): void {
   margin: 0;
   padding-left: 20px;
   font-size: 12px;
-  color: #606266;
+  color: var(--kh-text-regular);
 }
 
 .result-list li {
@@ -485,9 +485,9 @@ function toggle(item: AiTimelineItem): void {
 
 /* 图谱卡（12 号工单） */
 .graph-tag {
-  color: #8b5cf6;
-  background: #f5f3ff;
-  border-color: #ddd6fe;
+  color: var(--kh-chart-tag);
+  background: var(--kh-tag-purple-bg);
+  border-color: var(--kh-tag-purple-border);
 }
 
 /* 切题评估卡：逐条四态判定 */
@@ -505,13 +505,13 @@ function toggle(item: AiTimelineItem): void {
 
 /* 不切题的条目整体降权，一眼能跳过 */
 .grade-row.g-off_topic .grade-title {
-  color: #c0c4cc;
+  color: var(--kh-text-disabled);
   text-decoration: line-through;
 }
 
 .grade-title {
   font-size: 12px;
-  color: #606266;
+  color: var(--kh-text-regular);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -520,13 +520,13 @@ function toggle(item: AiTimelineItem): void {
 .grade-note {
   margin: 0 0 6px;
   font-size: 12px;
-  color: #e6a23c;
+  color: var(--el-color-warning);
 }
 
 .graph-mini {
-  border: 1px solid #f0f0f0;
+  border: 1px solid var(--kh-border-subtle);
   border-radius: 6px;
-  background: #fafafa;
+  background: var(--kh-bg-subtle);
 }
 
 .graph-rels {
@@ -534,14 +534,14 @@ function toggle(item: AiTimelineItem): void {
 }
 
 .rel-word {
-  color: #8b5cf6;
+  color: var(--kh-chart-tag);
   font-weight: 600;
 }
 
 .graph-empty {
   margin: 0;
   font-size: 12px;
-  color: #909399;
+  color: var(--kh-text-secondary);
 }
 
 /* 状态行 */
@@ -550,7 +550,7 @@ function toggle(item: AiTimelineItem): void {
   align-items: center;
   gap: 8px;
   font-size: 13px;
-  color: #606266;
+  color: var(--kh-text-regular);
   padding-top: 5px;
 }
 

@@ -503,13 +503,18 @@ function onBatch(action: 'delete' | 'archive' | 'restore'): void {
 }
 
 // ---------- 展示辅助 ----------
+/**
+ * 文件类型徽标底色。这些是「彩色实底 + 白字」的饱和色，暗色下不反转
+ * （反转会让白字压在浅底上不可读），因此固定在 tokens.css 里一份，
+ * 不随主题切换。txt 的灰色偏中性，单独走 --kh-file-txt 以便暗色下压深。
+ */
 const FILE_BADGE_BG: Partial<Record<FileType, string>> = {
-  pdf: '#e35b5b',
-  docx: '#3f7bf5',
-  xlsx: '#33a06f',
-  pptx: '#ef8c46',
-  md: '#8a8f99',
-  txt: '#b0b6bf',
+  pdf: 'var(--kh-file-pdf)',
+  docx: 'var(--kh-file-docx)',
+  xlsx: 'var(--kh-file-xlsx)',
+  pptx: 'var(--kh-file-pptx)',
+  md: 'var(--kh-file-md)',
+  txt: 'var(--kh-file-txt)',
 }
 
 /** 解析状态：文案与配色取自 meta.ts（与预览页同源），图标是列表私有物 */
@@ -658,7 +663,7 @@ function onPreview(doc: DocumentWithOwner): void {
                 </el-icon>
               </span>
               <span v-else class="file-badge"
-                :style="{ background: FILE_BADGE_BG[row.fileType as FileType] ?? '#b0b6bf' }">
+                :style="{ background: FILE_BADGE_BG[row.fileType as FileType] ?? 'var(--kh-file-txt)' }">
                 {{ row.fileType?.toUpperCase() ?? '文件' }}
               </span>
               <span class="doc-title" :title="row.title">{{ row.title }}</span>
@@ -794,7 +799,7 @@ function onPreview(doc: DocumentWithOwner): void {
               </el-icon>
             </span>
             <span v-else class="file-badge"
-              :style="{ background: FILE_BADGE_BG[doc.fileType as FileType] ?? '#b0b6bf' }">
+              :style="{ background: FILE_BADGE_BG[doc.fileType as FileType] ?? 'var(--kh-file-txt)' }">
               {{ doc.fileType?.toUpperCase() }}
             </span>
             <span class="card-title" :title="doc.title">{{ doc.title }}</span>
@@ -839,7 +844,7 @@ function onPreview(doc: DocumentWithOwner): void {
 }
 
 .preview-btn-wrap :deep(.el-button.is-disabled) {
-  color: #c0c4cc;
+  color: var(--kh-text-disabled);
 }
 
 .documents-page {
@@ -850,7 +855,7 @@ function onPreview(doc: DocumentWithOwner): void {
 }
 
 .doc-aside {
-  background: #fff;
+  background: var(--kh-bg-card);
   border-radius: 6px;
   padding: 16px 10px;
   flex-shrink: 0;
@@ -859,7 +864,7 @@ function onPreview(doc: DocumentWithOwner): void {
 .aside-title {
   font-size: 15px;
   font-weight: 600;
-  color: #303133;
+  color: var(--kh-text-primary);
   padding: 0 10px 12px;
 }
 
@@ -876,14 +881,14 @@ function onPreview(doc: DocumentWithOwner): void {
   background: transparent;
   font-family: inherit;
   font-size: 14px;
-  color: #303133;
+  color: var(--kh-text-primary);
   text-align: left;
   cursor: pointer;
   margin-bottom: 2px;
 }
 
 .zone-item:hover {
-  background: #f5f7fa;
+  background: var(--kh-bg-muted);
 }
 
 .zone-item.active {
@@ -894,9 +899,9 @@ function onPreview(doc: DocumentWithOwner): void {
 
 .folder-head {
   font-size: 12px;
-  color: #909399;
+  color: var(--kh-text-secondary);
   padding: 14px 10px 6px;
-  border-top: 1px solid #f0f2f5;
+  border-top: 1px solid var(--kh-border-faint);
   margin-top: 10px;
   display: flex;
   align-items: center;
@@ -920,7 +925,7 @@ function onPreview(doc: DocumentWithOwner): void {
 .doc-main {
   flex: 1;
   min-width: 0;
-  background: #fff;
+  background: var(--kh-bg-card);
   border-radius: 6px;
   padding: 16px;
 }
@@ -986,7 +991,7 @@ function onPreview(doc: DocumentWithOwner): void {
   height: 22px;
   padding: 0 5px;
   border-radius: 4px;
-  color: #fff;
+  color: var(--kh-text-on-color);
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.5px;
@@ -1010,7 +1015,7 @@ function onPreview(doc: DocumentWithOwner): void {
 }
 
 .doc-card {
-  border: 1px solid #e4e7ed;
+  border: 1px solid var(--kh-border-light);
   border-radius: 6px;
   padding: 14px;
   display: flex;
@@ -1031,7 +1036,7 @@ function onPreview(doc: DocumentWithOwner): void {
 
 .card-title {
   font-size: 14px;
-  color: #303133;
+  color: var(--kh-text-primary);
   font-weight: 500;
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -1048,7 +1053,7 @@ function onPreview(doc: DocumentWithOwner): void {
   display: flex;
   justify-content: space-between;
   font-size: 12px;
-  color: #909399;
+  color: var(--kh-text-secondary);
 }
 
 .card-empty {
@@ -1064,7 +1069,7 @@ function onPreview(doc: DocumentWithOwner): void {
 
 .total-text {
   font-size: 13px;
-  color: #606266;
+  color: var(--kh-text-regular);
 }
 
 /* ==========================================================================

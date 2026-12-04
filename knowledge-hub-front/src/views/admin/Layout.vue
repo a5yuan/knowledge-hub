@@ -67,15 +67,15 @@ const activePath = computed(() => route.path)
   width: 200px;
   flex-shrink: 0;
   margin: 16px 0 16px 16px;
-  background: #fff;
+  background: var(--kh-bg-card);
   border-radius: 8px;
-  border: 1px solid #e4e7ed;
+  border: 1px solid var(--kh-border-light);
 }
 
 .aside-label {
   padding: 16px 20px 8px;
   font-size: 13px;
-  color: #909399;
+  color: var(--kh-text-secondary);
 }
 
 .aside-menu {

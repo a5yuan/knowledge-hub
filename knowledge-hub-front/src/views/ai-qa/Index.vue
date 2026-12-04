@@ -446,8 +446,8 @@ onBeforeUnmount(() => {
 .aiqa-nav {
   width: 180px;
   flex-shrink: 0;
-  background: #fff;
-  border: 1px solid #e4e7ed;
+  background: var(--kh-bg-card);
+  border: 1px solid var(--kh-border-light);
   border-radius: 8px;
   padding: 12px 10px;
   display: flex;
@@ -459,7 +459,7 @@ onBeforeUnmount(() => {
   padding: 0 10px 8px;
   font-size: 15px;
   font-weight: 600;
-  color: #303133;
+  color: var(--kh-text-primary);
 }
 
 .nav-item {
@@ -471,13 +471,13 @@ onBeforeUnmount(() => {
   border-radius: 8px;
   padding: 10px 12px;
   font-size: 14px;
-  color: #303133;
+  color: var(--kh-text-primary);
   cursor: pointer;
   text-align: left;
 }
 
 .nav-item:hover:not(:disabled) {
-  background: #f5f7fa;
+  background: var(--kh-bg-muted);
 }
 
 .nav-item.active {
@@ -486,15 +486,15 @@ onBeforeUnmount(() => {
 }
 
 .nav-item:disabled {
-  color: #c0c4cc;
+  color: var(--kh-text-disabled);
   cursor: not-allowed;
 }
 
 .aiqa-sessions {
   width: 300px;
   flex-shrink: 0;
-  background: #fff;
-  border: 1px solid #e4e7ed;
+  background: var(--kh-bg-card);
+  border: 1px solid var(--kh-border-light);
   border-radius: 8px;
   padding: 14px;
 }
@@ -502,8 +502,8 @@ onBeforeUnmount(() => {
 .aiqa-chat {
   flex: 1;
   min-width: 520px;
-  background: #fff;
-  border: 1px solid #e4e7ed;
+  background: var(--kh-bg-card);
+  border: 1px solid var(--kh-border-light);
   border-radius: 8px;
   padding: 14px 16px;
 }
@@ -519,13 +519,13 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   padding-bottom: 12px;
-  border-bottom: 1px solid #f0f0f0;
+  border-bottom: 1px solid var(--kh-border-subtle);
 }
 
 .head-title {
   font-size: 15px;
   font-weight: 600;
-  color: #303133;
+  color: var(--kh-text-primary);
 }
 
 .model-form {
@@ -539,7 +539,7 @@ onBeforeUnmount(() => {
 
 .form-label {
   font-size: 13px;
-  color: #606266;
+  color: var(--kh-text-regular);
   margin-bottom: 8px;
 }
 
@@ -549,7 +549,7 @@ onBeforeUnmount(() => {
 
 .form-tip {
   font-size: 12px;
-  color: #909399;
+  color: var(--kh-text-secondary);
   margin-top: 12px;
 }
 
@@ -588,11 +588,11 @@ onBeforeUnmount(() => {
   gap: 6px;
   flex-shrink: 0;
   padding: 7px 12px;
-  border: 1px solid #e4e7ed;
+  border: 1px solid var(--kh-border-light);
   border-radius: 999px;
-  background: #fff;
+  background: var(--kh-bg-card);
   font-size: 13px;
-  color: #303133;
+  color: var(--kh-text-primary);
   cursor: pointer;
   white-space: nowrap;
 }
@@ -604,7 +604,7 @@ onBeforeUnmount(() => {
 }
 
 .topbar-nav-item:disabled {
-  color: #c0c4cc;
+  color: var(--kh-text-disabled);
   cursor: not-allowed;
 }
 

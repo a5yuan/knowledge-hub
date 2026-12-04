@@ -87,13 +87,18 @@ async function handleLogin(): Promise<void> {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(135deg, #e7eeff 0%, #f5f7fa 55%, #e7eeff 100%);
+  background: linear-gradient(
+    135deg,
+    var(--el-color-primary-light-9) 0%,
+    var(--kh-bg-page) 55%,
+    var(--el-color-primary-light-9) 100%
+  );
 }
 
 .login-card {
   width: 400px;
   padding: 40px 36px 28px;
-  background: #fff;
+  background: var(--kh-bg-card);
   border-radius: 8px;
   box-shadow: 0 8px 32px rgb(26 102 255 / 10%);
 }
@@ -112,13 +117,13 @@ async function handleLogin(): Promise<void> {
   margin: 0;
   font-size: 20px;
   font-weight: 600;
-  color: #303133;
+  color: var(--kh-text-primary);
 }
 
 .login-subtitle {
   margin: 6px 0 0;
   font-size: 13px;
-  color: #909399;
+  color: var(--kh-text-secondary);
 }
 
 .login-btn {
@@ -129,6 +134,6 @@ async function handleLogin(): Promise<void> {
   margin: 4px 0 0;
   text-align: center;
   font-size: 12px;
-  color: #a8abb2;
+  color: var(--kh-text-placeholder);
 }
 </style>

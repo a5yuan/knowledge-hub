@@ -54,9 +54,9 @@ const KIND_TAG: Record<string, 'primary' | 'info' | 'warning'> = {
 
 <style scoped>
 .sl {
-  border: 1px solid #f0f0f0;
+  border: 1px solid var(--kh-border-subtle);
   border-radius: 8px;
-  background: #fff;
+  background: var(--kh-bg-card);
   padding: 10px 12px;
 }
 
@@ -68,13 +68,13 @@ const KIND_TAG: Record<string, 'primary' | 'info' | 'warning'> = {
 }
 
 .sl-count {
-  color: #303133;
+  color: var(--kh-text-primary);
 }
 
 .sl-empty {
   margin: 8px 0 0;
   font-size: 12px;
-  color: #909399;
+  color: var(--kh-text-secondary);
 }
 
 .sl-list {
@@ -101,8 +101,8 @@ const KIND_TAG: Record<string, 'primary' | 'info' | 'warning'> = {
   line-height: 16px;
   text-align: center;
   border-radius: 50%;
-  background: #f0f2f5;
-  color: #606266;
+  background: var(--kh-bg-inset);
+  color: var(--kh-text-regular);
   font-size: 11px;
 }
 
@@ -110,7 +110,7 @@ const KIND_TAG: Record<string, 'primary' | 'info' | 'warning'> = {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: #303133;
+  color: var(--kh-text-primary);
   min-width: 0;
 }
 

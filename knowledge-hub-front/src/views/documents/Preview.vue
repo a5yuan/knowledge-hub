@@ -404,7 +404,7 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .preview-page {
-  background: #fff;
+  background: var(--kh-bg-card);
   border-radius: 6px;
   padding: 16px 20px;
   min-height: calc(100vh - 120px);
@@ -417,7 +417,7 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 12px;
   padding-bottom: 12px;
-  border-bottom: 1px solid #f0f2f5;
+  border-bottom: 1px solid var(--kh-border-faint);
   margin-bottom: 16px;
 }
 
@@ -432,7 +432,7 @@ onBeforeUnmount(() => {
 .doc-title {
   font-size: 18px;
   font-weight: 600;
-  color: #303133;
+  color: var(--kh-text-primary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -440,7 +440,7 @@ onBeforeUnmount(() => {
 
 .doc-meta {
   font-size: 12px;
-  color: #909399;
+  color: var(--kh-text-secondary);
   flex-shrink: 0;
 }
 
@@ -450,14 +450,14 @@ onBeforeUnmount(() => {
   gap: 8px;
   padding: 8px 12px;
   margin-bottom: 12px;
-  background: #fafafa;
-  border: 1px solid #f0f2f5;
+  background: var(--kh-bg-subtle);
+  border: 1px solid var(--kh-border-faint);
   border-radius: 4px;
 }
 
 .status-hint {
   font-size: 12px;
-  color: #606266;
+  color: var(--kh-text-regular);
 }
 
 .status-spacer {
@@ -471,7 +471,7 @@ onBeforeUnmount(() => {
 .pdf-frame {
   width: 100%;
   height: calc(100vh - 260px);
-  border: 1px solid #e4e7ed;
+  border: 1px solid var(--kh-border-light);
   border-radius: 4px;
 }
 
@@ -484,13 +484,13 @@ onBeforeUnmount(() => {
   padding: 12px 14px;
   max-height: calc(100vh - 260px);
   overflow: auto;
-  background: #fafafa;
-  border: 1px solid #f0f2f5;
+  background: var(--kh-bg-subtle);
+  border: 1px solid var(--kh-border-faint);
   border-radius: 4px;
   font-family: Consolas, Monaco, 'Courier New', monospace;
   font-size: 13px;
   line-height: 1.7;
-  color: #303133;
+  color: var(--kh-text-primary);
   white-space: pre-wrap;
   word-break: break-word;
 }

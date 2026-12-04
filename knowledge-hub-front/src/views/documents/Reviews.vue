@@ -214,12 +214,12 @@ onMounted(() => {
 .page-title {
   margin: 0;
   font-size: 18px;
-  color: #303133;
+  color: var(--kh-text-primary);
 }
 
 .head-note {
   font-size: 12px;
-  color: #909399;
+  color: var(--kh-text-secondary);
 }
 
 .reviews-body {
@@ -232,7 +232,7 @@ onMounted(() => {
 .queue-panel {
   width: 380px;
   flex-shrink: 0;
-  background: #fff;
+  background: var(--kh-bg-card);
   border-radius: 6px;
   display: flex;
   flex-direction: column;
@@ -243,13 +243,13 @@ onMounted(() => {
   justify-content: space-between;
   padding: 14px 16px;
   font-weight: 600;
-  color: #303133;
-  border-bottom: 1px solid #f0f2f5;
+  color: var(--kh-text-primary);
+  border-bottom: 1px solid var(--kh-border-faint);
 }
 
 .queue-count {
   font-weight: 400;
-  color: #909399;
+  color: var(--kh-text-secondary);
 }
 
 .queue-list {
@@ -260,13 +260,13 @@ onMounted(() => {
 
 .queue-empty {
   text-align: center;
-  color: #909399;
+  color: var(--kh-text-secondary);
   padding: 48px 16px;
 }
 
 .empty-hint {
   font-size: 12px;
-  color: #a8abb2;
+  color: var(--kh-text-placeholder);
   line-height: 1.6;
 }
 
@@ -278,7 +278,7 @@ onMounted(() => {
 }
 
 .queue-item:hover {
-  background: #f5f7fa;
+  background: var(--kh-bg-muted);
 }
 
 .queue-item.active {
@@ -287,7 +287,7 @@ onMounted(() => {
 
 .item-title {
   font-size: 14px;
-  color: #303133;
+  color: var(--kh-text-primary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -299,7 +299,7 @@ onMounted(() => {
   gap: 8px;
   margin-top: 6px;
   font-size: 12px;
-  color: #909399;
+  color: var(--kh-text-secondary);
 }
 
 .item-actions {
@@ -315,7 +315,7 @@ onMounted(() => {
 
 .detail-panel {
   flex: 1;
-  background: #fff;
+  background: var(--kh-bg-card);
   border-radius: 6px;
   padding: 20px;
   overflow: auto;
@@ -324,7 +324,7 @@ onMounted(() => {
 .detail-title {
   margin: 0 0 8px;
   font-size: 17px;
-  color: #303133;
+  color: var(--kh-text-primary);
 }
 
 .detail-meta {
@@ -332,7 +332,7 @@ onMounted(() => {
   align-items: center;
   gap: 16px;
   font-size: 13px;
-  color: #909399;
+  color: var(--kh-text-secondary);
   margin-bottom: 12px;
 }
 
@@ -348,17 +348,17 @@ onMounted(() => {
 .detail-content {
   margin: 0;
   padding: 16px;
-  background: #fafafa;
+  background: var(--kh-bg-subtle);
   border-radius: 4px;
   font-size: 14px;
   line-height: 1.7;
   word-break: break-word;
-  color: #303133;
+  color: var(--kh-text-primary);
   min-height: 200px;
 }
 
 .detail-empty {
-  color: #909399;
+  color: var(--kh-text-secondary);
 }
 
 .history {
@@ -367,7 +367,7 @@ onMounted(() => {
 
 .history-head {
   font-weight: 600;
-  color: #303133;
+  color: var(--kh-text-primary);
   margin-bottom: 10px;
 }
 
@@ -376,21 +376,21 @@ onMounted(() => {
   align-items: center;
   gap: 10px;
   padding: 8px 0;
-  border-bottom: 1px solid #f5f7fa;
+  border-bottom: 1px solid var(--kh-border-faint);
   font-size: 13px;
 }
 
 .history-reviewer {
-  color: #303133;
+  color: var(--kh-text-primary);
 }
 
 .history-comment {
-  color: #606266;
+  color: var(--kh-text-regular);
   flex: 1;
 }
 
 .history-time {
-  color: #909399;
+  color: var(--kh-text-secondary);
   font-size: 12px;
 }
 

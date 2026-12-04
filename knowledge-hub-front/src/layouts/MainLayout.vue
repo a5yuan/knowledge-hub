@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useUserStore } from '@/stores/user'
 import { fetchPendingReviewCount } from '@/api/documents'
 import { isRealResource } from '@/api/endpoint'
+import ThemeToggle from '@/components/ThemeToggle.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -86,12 +87,13 @@ onUnmounted(() => {
   window.removeEventListener('kh:pending-review-changed', onReviewChanged)
 })
 
-function onUserCommand(command: string | number | object) {
+async function onUserCommand(command: string | number | object) {
   const cmd = String(command)
   if (cmd === 'profile') {
     router.push('/profile')
   } else if (cmd === 'logout') {
-    userStore.logout()
+    // 先等服务端吊销 refresh（工单 36），再跳转。logout() 内部已保证失败也清本地，不会卡住。
+    await userStore.logout()
     router.push('/login')
   }
 }
@@ -141,6 +143,8 @@ function onUserCommand(command: string | number | object) {
       </div>
 
       <div class="header-right">
+        <!-- 主题切换：亮 / 暗 / 跟随系统三档。放在铃铛左边，属于「全局设置」而非「内容操作」 -->
+        <ThemeToggle />
         <el-tooltip
           v-if="userStore.canReview"
           :content="`待审文档 ${pendingCount} 篇`"
@@ -255,8 +259,8 @@ function onUserCommand(command: string | number | object) {
   align-items: center;
   justify-content: space-between;
   padding: 0 24px;
-  background: #fff;
-  border-bottom: 1px solid #e4e7ed;
+  background: var(--kh-bg-card);
+  border-bottom: 1px solid var(--kh-border-light);
 }
 
 .header-left {
@@ -281,7 +285,7 @@ function onUserCommand(command: string | number | object) {
 .logo-text {
   font-size: 16px;
   font-weight: 600;
-  color: #303133;
+  color: var(--kh-text-primary);
   white-space: nowrap;
 }
 
@@ -322,7 +326,7 @@ function onUserCommand(command: string | number | object) {
 }
 
 .notice-icon {
-  color: #606266;
+  color: var(--kh-text-regular);
   cursor: pointer;
 }
 
@@ -342,17 +346,17 @@ function onUserCommand(command: string | number | object) {
 
 .user-name {
   font-size: 14px;
-  color: #303133;
+  color: var(--kh-text-primary);
 }
 
 .user-arrow {
   font-size: 12px;
-  color: #909399;
+  color: var(--kh-text-secondary);
 }
 
 .layout-main {
   padding: 0;
-  background-color: #f5f7fa;
+  background-color: var(--kh-bg-muted);
   overflow: auto;
 }
 
@@ -383,13 +387,13 @@ function onUserCommand(command: string | number | object) {
   border: none;
   border-radius: 6px;
   background: transparent;
-  color: #303133;
+  color: var(--kh-text-primary);
   cursor: pointer;
   flex-shrink: 0;
 }
 
 .nav-toggle:hover {
-  background: #f5f7fa;
+  background: var(--kh-bg-muted);
 }
 
 /* 抽屉导航样式（抽屉体在 body 上，但 scoped 属性仍跟随根元素，样式照样命中） */
@@ -403,7 +407,7 @@ function onUserCommand(command: string | number | object) {
 .nav-drawer-title {
   font-size: 15px;
   font-weight: 600;
-  color: #303133;
+  color: var(--kh-text-primary);
 }
 
 .nav-drawer-menu {

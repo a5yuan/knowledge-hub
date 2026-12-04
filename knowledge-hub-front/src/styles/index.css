@@ -19,8 +19,8 @@ body {
     Arial,
     sans-serif;
   font-size: 14px;
-  color: #303133;
-  background-color: #f5f7fa;
+  color: var(--kh-text-primary);
+  background-color: var(--kh-bg-page);
   -webkit-font-smoothing: antialiased;
   /* 长英文/URL 不顶破容器（窄屏常见溢出源之一） */
   overflow-wrap: break-word;
@@ -88,7 +88,7 @@ body {
   padding: 0 16px;
   border-radius: 6px;
   background: var(--el-color-primary);
-  color: #fff;
+  color: var(--kh-text-on-color);
   font-size: 14px;
   font-weight: 500;
   text-decoration: none;
@@ -101,7 +101,7 @@ body {
 .skip-link:focus-visible {
   transform: translateY(0);
   /* 蓝底上再画蓝色焦点环等于没有，改成白色描边保证可见 */
-  outline: 2px solid #fff;
+  outline: 2px solid var(--kh-text-on-color);
   outline-offset: 2px;
 }
 
@@ -205,12 +205,12 @@ table:not(.el-table__header):not(.el-table__body) {
   }
 
   .el-table .el-scrollbar__wrap--hidden-default::-webkit-scrollbar-thumb {
-    background: #c0c4cc;
+    background: var(--kh-border-base);
     border-radius: 4px;
   }
 
   .el-table .el-scrollbar__wrap--hidden-default::-webkit-scrollbar-track {
-    background: #f5f7fa;
+    background: var(--kh-bg-page);
   }
 }
 

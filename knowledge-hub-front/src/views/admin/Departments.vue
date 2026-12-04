@@ -291,20 +291,20 @@ async function onDelete(id: string): Promise<void> {
 
 .toolbar-tip {
   font-size: 13px;
-  color: #909399;
+  color: var(--kh-text-secondary);
 }
 
 .muted {
-  color: #c0c4cc;
+  color: var(--kh-text-disabled);
 }
 
 .readonly-value {
-  color: #606266;
+  color: var(--kh-text-regular);
 }
 
 .form-hint {
   font-size: 12px;
-  color: #909399;
+  color: var(--kh-text-secondary);
   line-height: 1.6;
 }
 

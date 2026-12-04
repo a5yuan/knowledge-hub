@@ -49,9 +49,9 @@ const edges = computed<GraphEdge[]>(() =>
 
 <style scoped>
 .gm {
-  border: 1px solid #f0f0f0;
+  border: 1px solid var(--kh-border-subtle);
   border-radius: 8px;
-  background: #fff;
+  background: var(--kh-bg-card);
   padding: 10px 12px;
 }
 
@@ -64,12 +64,12 @@ const edges = computed<GraphEdge[]>(() =>
 }
 
 .gm-count {
-  color: #303133;
+  color: var(--kh-text-primary);
 }
 
 .gm-empty {
   margin: 8px 0 0;
   font-size: 12px;
-  color: #909399;
+  color: var(--kh-text-secondary);
 }
 </style>

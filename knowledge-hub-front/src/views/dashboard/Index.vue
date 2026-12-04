@@ -7,6 +7,7 @@ import { fetchOperations, type OperationLogView } from '@/api/operations'
 import { fetchAnnouncements } from '@/api/announcements'
 import type { Announcement, DashboardStats } from '@/types/api'
 import VChart from '@/components/charts/VChart.vue'
+import { useChartPalette } from '@/utils/chartTokens'
 import type { EChartsCoreOption } from 'echarts/core'
 
 /**
@@ -84,11 +85,18 @@ function actionMeta(action: string): { label: string; type: TagType } {
   return ACTION_META[action] ?? { label: action || '未知操作', type: 'info' }
 }
 
+/**
+ * 统计卡图标色 / 环形图五色：从 tokens.css 的 --kh-chart-c1..c5 读，
+ * 不在 JS 里写死 hex —— 否则暗色下这些色值不变，深底上要么糊要么刺眼。
+ * useChartPalette 会在主题切换时刷新 revision，下面的 computed 自动重算。
+ */
+const { palette } = useChartPalette()
+
 const statCards = computed(() => [
-  { key: 'docTotal', label: '文档总数', value: stats.value?.totals.docTotal, icon: Document, color: '#1a66ff' },
-  { key: 'todayNew', label: '今日新增文档', value: stats.value?.totals.todayNew, icon: DocumentAdd, color: '#52c41a' },
-  { key: 'searchCount', label: '用户搜索次数', value: stats.value?.totals.searchCount, icon: Search, color: '#fa8c16' },
-  { key: 'activeUsers', label: '活跃用户数', value: stats.value?.totals.activeUsers, icon: User, color: '#722ed1' },
+  { key: 'docTotal', label: '文档总数', value: stats.value?.totals.docTotal, icon: Document, color: palette.value.c1 },
+  { key: 'todayNew', label: '今日新增文档', value: stats.value?.totals.todayNew, icon: DocumentAdd, color: palette.value.c2 },
+  { key: 'searchCount', label: '用户搜索次数', value: stats.value?.totals.searchCount, icon: Search, color: palette.value.c3 },
+  { key: 'activeUsers', label: '活跃用户数', value: stats.value?.totals.activeUsers, icon: User, color: palette.value.c4 },
 ])
 
 const trendOption = computed<EChartsCoreOption>(() => {
@@ -104,14 +112,21 @@ const trendOption = computed<EChartsCoreOption>(() => {
         type: 'line',
         smooth: true,
         data: points.map((p) => p.value),
-        itemStyle: { color: '#1a66ff' },
-        areaStyle: { color: 'rgba(26, 102, 255, 0.12)' },
+        itemStyle: { color: palette.value.c1 },
+        areaStyle: { color: palette.value.c1, opacity: 0.12 },
       },
     ],
   }
 })
 
-const PIE_COLORS = ['#1a66ff', '#52c41a', '#fa8c16', '#722ed1', '#13c2c2']
+/** 环形图五色（暗色下由 --kh-chart-c* 提亮） */
+const PIE_COLORS = computed(() => [
+  palette.value.c1,
+  palette.value.c2,
+  palette.value.c3,
+  palette.value.c4,
+  palette.value.c5,
+])
 
 /** 环形中心叠加的总数（与 categoryRatio 同口径求和） */
 const pieTotal = computed(() => (stats.value?.categoryRatio ?? []).reduce((sum, c) => sum + c.count, 0))
@@ -136,7 +151,7 @@ const pieOption = computed<EChartsCoreOption>(() => {
       },
     },
     // 对齐原型图 1：环形居左、图例居右带数量与占比；中心总数由模板层叠加（VChart 未注册 title 组件）
-    color: PIE_COLORS,
+    color: PIE_COLORS.value,
     series: [
       {
         name: '文档分类',

@@ -31,9 +31,9 @@ const LAYER_LABEL: Record<string, string> = { user: '长期', session: '本轮' 
 
 <style scoped>
 .mc {
-  border: 1px solid #f0f0f0;
+  border: 1px solid var(--kh-border-subtle);
   border-radius: 8px;
-  background: #fff;
+  background: var(--kh-bg-card);
   padding: 10px 12px;
 }
 
@@ -45,13 +45,13 @@ const LAYER_LABEL: Record<string, string> = { user: '长期', session: '本轮' 
 }
 
 .mc-count {
-  color: #303133;
+  color: var(--kh-text-primary);
 }
 
 .mc-empty {
   margin: 8px 0 0;
   font-size: 12px;
-  color: #909399;
+  color: var(--kh-text-secondary);
 }
 
 .mc-list {
@@ -68,8 +68,8 @@ const LAYER_LABEL: Record<string, string> = { user: '长期', session: '本轮' 
   align-items: flex-start;
   gap: 8px;
   font-size: 12px;
-  background: #fafafa;
-  border: 1px solid #f5f5f5;
+  background: var(--kh-bg-subtle);
+  border: 1px solid var(--kh-border-faint);
   border-radius: 6px;
   padding: 6px 10px;
 }
@@ -77,15 +77,15 @@ const LAYER_LABEL: Record<string, string> = { user: '长期', session: '本轮' 
 .mc-layer {
   flex-shrink: 0;
   font-size: 11px;
-  color: #b88230;
-  background: #fdf6ec;
+  color: var(--el-color-warning-dark-2);
+  background: var(--el-color-warning-light-9);
   border-radius: 4px;
   padding: 0 5px;
   line-height: 18px;
 }
 
 .mc-text {
-  color: #606266;
+  color: var(--kh-text-regular);
   line-height: 1.6;
   min-width: 0;
   word-break: break-word;

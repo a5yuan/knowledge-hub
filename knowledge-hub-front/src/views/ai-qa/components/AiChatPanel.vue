@@ -101,14 +101,18 @@ function surfaceFor(m: AiMessageView, i: number): Surface | null {
   return null
 }
 
-/** 文件类型图标色（按扩展名猜测，简化版引用卡片；12 号：graph 紫色对齐全景图谱标签色） */
+/**
+ * 文件类型图标色（按扩展名猜测，简化版引用卡片；12 号：graph 紫色对齐全景图谱标签色）。
+ * 色值走 tokens.css 的 --kh-chart-*，暗色下自动提亮 ——
+ * 否则深蓝/深绿图标在深底上基本看不见。
+ */
 function sourceIconColor(s: AiSource): string {
-  if (s.kind === 'web') return '#6366f1'
-  if (s.kind === 'graph') return '#8b5cf6'
+  if (s.kind === 'web') return 'var(--kh-chart-web)'
+  if (s.kind === 'graph') return 'var(--kh-chart-tag)'
   const ext = s.title.split('.').pop()?.toLowerCase() ?? ''
-  if (ext === 'pdf') return '#ef4444'
-  if (['xlsx', 'xls'].includes(ext)) return '#22c55e'
-  return '#3b82f6'
+  if (ext === 'pdf') return 'var(--el-color-danger)'
+  if (['xlsx', 'xls'].includes(ext)) return 'var(--kh-chart-entity)'
+  return 'var(--kh-chart-doc)'
 }
 
 defineExpose({ input })
@@ -237,13 +241,13 @@ defineExpose({ input })
   align-items: center;
   justify-content: space-between;
   padding-bottom: 12px;
-  border-bottom: 1px solid #f0f0f0;
+  border-bottom: 1px solid var(--kh-border-subtle);
 }
 
 .head-title {
   font-size: 15px;
   font-weight: 600;
-  color: #303133;
+  color: var(--kh-text-primary);
 }
 
 .btn-icon {
@@ -277,7 +281,7 @@ defineExpose({ input })
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  color: #fff;
+  color: var(--kh-text-on-color);
 }
 
 .user-avatar {
@@ -316,33 +320,33 @@ defineExpose({ input })
 
 .user-bubble {
   background: var(--el-color-primary-light-9);
-  color: #303133;
+  color: var(--kh-text-primary);
   white-space: pre-wrap;
 }
 
 .ai-bubble {
-  background: #fafafa;
-  border: 1px solid #f0f0f0;
+  background: var(--kh-bg-subtle);
+  border: 1px solid var(--kh-border-subtle);
   flex: 1;
   min-width: 0;
 }
 
 .thinking {
-  color: #909399;
+  color: var(--kh-text-secondary);
   font-size: 13px;
 }
 
 .source-box {
   margin-top: 10px;
   padding: 10px;
-  background: #fff;
-  border: 1px solid #f0f0f0;
+  background: var(--kh-bg-card);
+  border: 1px solid var(--kh-border-subtle);
   border-radius: 8px;
 }
 
 .source-title {
   font-size: 12px;
-  color: #909399;
+  color: var(--kh-text-secondary);
   margin-bottom: 8px;
 }
 
@@ -357,7 +361,7 @@ defineExpose({ input })
   align-items: center;
   gap: 6px;
   padding: 6px 8px;
-  border: 1px solid #f0f0f0;
+  border: 1px solid var(--kh-border-subtle);
   border-radius: 6px;
   font-size: 12px;
 }
@@ -366,8 +370,8 @@ defineExpose({ input })
   width: 16px;
   height: 16px;
   border-radius: 3px;
-  background: #f5f7fa;
-  color: #606266;
+  background: var(--kh-bg-muted);
+  color: var(--kh-text-regular);
   font-size: 10px;
   font-weight: 700;
   display: inline-flex;
@@ -380,7 +384,7 @@ defineExpose({ input })
   width: 18px;
   height: 18px;
   border-radius: 4px;
-  color: #fff;
+  color: var(--kh-text-on-color);
   font-size: 10px;
   font-weight: 700;
   display: inline-flex;
@@ -395,7 +399,7 @@ defineExpose({ input })
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: #303133;
+  color: var(--kh-text-primary);
 }
 
 .source-name.link {
@@ -416,18 +420,18 @@ defineExpose({ input })
 
 .suggest-label {
   font-size: 13px;
-  color: #303133;
+  color: var(--kh-text-primary);
   font-weight: 600;
   flex-shrink: 0;
 }
 
 .suggest-chip {
-  border: 1px solid #e4e7ed;
-  background: #fff;
+  border: 1px solid var(--kh-border-light);
+  background: var(--kh-bg-card);
   border-radius: 14px;
   padding: 4px 12px;
   font-size: 12px;
-  color: #606266;
+  color: var(--kh-text-regular);
   cursor: pointer;
 }
 
@@ -449,7 +453,7 @@ defineExpose({ input })
   align-items: flex-end;
   gap: 10px;
   padding-top: 10px;
-  border-top: 1px solid #f0f0f0;
+  border-top: 1px solid var(--kh-border-subtle);
 }
 
 .send-btn {

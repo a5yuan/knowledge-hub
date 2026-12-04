@@ -116,7 +116,7 @@ function insertImage(): void {
 
 <style scoped>
 .rich-editor {
-  border: 1px solid #e4e7ed;
+  border: 1px solid var(--kh-border-light);
   border-radius: 6px;
   overflow: hidden;
 }
@@ -127,8 +127,8 @@ function insertImage(): void {
   flex-wrap: wrap;
   gap: 2px;
   padding: 6px 8px;
-  border-bottom: 1px solid #e4e7ed;
-  background: #f5f7fa;
+  border-bottom: 1px solid var(--kh-border-light);
+  background: var(--kh-bg-muted);
 }
 
 .rt-btn {
@@ -138,14 +138,14 @@ function insertImage(): void {
   padding: 4px 8px;
   font-size: 13px;
   line-height: 1.4;
-  color: #303133;
+  color: var(--kh-text-primary);
   cursor: pointer;
   display: inline-flex;
   align-items: center;
 }
 
 .rt-btn:hover {
-  background: #e9ecf1;
+  background: var(--kh-bg-inset);
 }
 
 .rt-btn.active {
@@ -154,14 +154,14 @@ function insertImage(): void {
 }
 
 .rt-btn:disabled {
-  color: #c0c4cc;
+  color: var(--kh-text-disabled);
   cursor: not-allowed;
 }
 
 .rt-divider {
   width: 1px;
   height: 16px;
-  background: #dcdfe6;
+  background: var(--kh-border-base);
   margin: 0 4px;
 }
 
@@ -175,7 +175,7 @@ function insertImage(): void {
   min-height: 400px;
   font-size: 14px;
   line-height: 1.8;
-  color: #303133;
+  color: var(--kh-text-primary);
 }
 
 .rich-content :deep(.rich-editor-body)>*+* {
@@ -196,19 +196,19 @@ function insertImage(): void {
 .rich-content :deep(.rich-editor-body) blockquote {
   border-left: 3px solid var(--el-color-primary-light-5);
   padding-left: 12px;
-  color: #606266;
+  color: var(--kh-text-regular);
 }
 
 .rich-content :deep(.rich-editor-body) pre {
-  background: #282c34;
-  color: #abb2bf;
+  background: var(--kh-code-block-bg);
+  color: var(--kh-code-block-color);
   border-radius: 4px;
   padding: 12px;
   overflow-x: auto;
 }
 
 .rich-content :deep(.rich-editor-body) code {
-  background: #f0f2f5;
+  background: var(--kh-bg-inset);
   border-radius: 3px;
   padding: 1px 4px;
   font-size: 13px;
@@ -228,21 +228,21 @@ function insertImage(): void {
 
 .rich-content :deep(.rich-editor-body) th,
 .rich-content :deep(.rich-editor-body) td {
-  border: 1px solid #dcdfe6;
+  border: 1px solid var(--kh-border-base);
   padding: 6px 10px;
   vertical-align: top;
   position: relative;
 }
 
 .rich-content :deep(.rich-editor-body) th {
-  background: #f5f7fa;
+  background: var(--kh-bg-muted);
   font-weight: 600;
   text-align: left;
 }
 
 .rich-content :deep(.rich-editor-body) img {
   max-width: 100%;
-  border: 1px dashed #c0c4cc;
+  border: 1px dashed var(--kh-border-base);
 }
 
 .rich-content :deep(.rich-editor-body) .selectedCell:after {

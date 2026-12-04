@@ -43,9 +43,9 @@ withDefaults(
 
 <style scoped>
 .wl {
-  border: 1px solid #f0f0f0;
+  border: 1px solid var(--kh-border-subtle);
   border-radius: 8px;
-  background: #fff;
+  background: var(--kh-bg-card);
   padding: 10px 12px;
 }
 
@@ -58,12 +58,12 @@ withDefaults(
 }
 
 .wl-count {
-  color: #303133;
+  color: var(--kh-text-primary);
   flex-shrink: 0;
 }
 
 .wl-query {
-  color: #909399;
+  color: var(--kh-text-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -73,7 +73,7 @@ withDefaults(
 .wl-empty {
   margin: 8px 0 0;
   font-size: 12px;
-  color: #909399;
+  color: var(--kh-text-secondary);
 }
 
 .wl-list {
@@ -89,10 +89,10 @@ withDefaults(
   display: flex;
   flex-direction: column;
   gap: 2px;
-  border: 1px solid #f5f5f5;
+  border: 1px solid var(--kh-border-faint);
   border-radius: 6px;
   padding: 7px 10px;
-  background: #fafafa;
+  background: var(--kh-bg-subtle);
 }
 
 .wl-item:hover {
@@ -115,7 +115,7 @@ withDefaults(
 
 .wl-url {
   font-size: 11px;
-  color: #a8abb2;
+  color: var(--kh-text-placeholder);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

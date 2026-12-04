@@ -473,7 +473,7 @@ onMounted(() => {
 .form-hint {
   padding-left: 80px;
   font-size: 12px;
-  color: #909399;
+  color: var(--kh-text-secondary);
 }
 
 /* ≤768px：工具栏换行，定宽筛选项占满整行（并排会把输入框压到不可用） */

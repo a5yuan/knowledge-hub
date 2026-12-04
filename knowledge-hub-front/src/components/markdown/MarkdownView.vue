@@ -73,7 +73,7 @@ function onCopyClick(ev: MouseEvent): void {
 .md-body {
   font-size: 14px;
   line-height: 1.75;
-  color: #303133;
+  color: var(--kh-text-primary);
   word-break: break-word;
 }
 
@@ -119,7 +119,7 @@ function onCopyClick(ev: MouseEvent): void {
 }
 
 .md-body :deep(a) {
-  color: #2a6ee0;
+  color: var(--kh-color-link);
   text-decoration: none;
 }
 
@@ -140,25 +140,25 @@ function onCopyClick(ev: MouseEvent): void {
 .md-body :deep(blockquote) {
   margin: 12px 0;
   padding: 4px 12px;
-  border-left: 3px solid #dcdfe6;
-  background: #fafafa;
-  color: #606266;
+  border-left: 3px solid var(--kh-border-base);
+  background: var(--kh-bg-subtle);
+  color: var(--kh-text-regular);
 }
 
 .md-body :deep(hr) {
   margin: 20px 0;
   border: none;
-  border-top: 1px solid #ebeef5;
+  border-top: 1px solid var(--kh-border-lighter);
 }
 
 /* 行内代码 */
 .md-body :deep(code) {
   padding: 1px 5px;
-  background: #f5f6f8;
+  background: var(--kh-code-inline-bg);
   border-radius: 3px;
   font-family: Consolas, Monaco, 'Courier New', monospace;
   font-size: 13px;
-  color: #c7254e;
+  color: var(--kh-code-inline-color);
 }
 
 /* 代码块（render.ts 自建外壳，无高亮库） */
@@ -166,15 +166,15 @@ function onCopyClick(ev: MouseEvent): void {
   position: relative;
   margin: 12px 0;
   border-radius: 4px;
-  background: #f7f8fa;
-  border: 1px solid #ebeef5;
+  background: var(--kh-code-bg);
+  border: 1px solid var(--kh-border-lighter);
 }
 
 .md-body :deep(.md-code-lang) {
   display: inline-block;
   padding: 4px 10px 0;
   font-size: 12px;
-  color: #909399;
+  color: var(--kh-text-secondary);
   font-family: Consolas, Monaco, 'Courier New', monospace;
 }
 
@@ -184,16 +184,16 @@ function onCopyClick(ev: MouseEvent): void {
   right: 8px;
   padding: 2px 8px;
   font-size: 12px;
-  color: #606266;
-  background: #fff;
-  border: 1px solid #dcdfe6;
+  color: var(--kh-text-regular);
+  background: var(--kh-bg-card);
+  border: 1px solid var(--kh-border-base);
   border-radius: 3px;
   cursor: pointer;
 }
 
 .md-body :deep(.md-code-copy:hover) {
-  color: #2a6ee0;
-  border-color: #2a6ee0;
+  color: var(--kh-color-link);
+  border-color: var(--kh-color-link);
 }
 
 .md-body :deep(.md-code) {
@@ -203,7 +203,7 @@ function onCopyClick(ev: MouseEvent): void {
   font-family: Consolas, Monaco, 'Courier New', monospace;
   font-size: 13px;
   line-height: 1.6;
-  color: #303133;
+  color: var(--kh-text-primary);
   white-space: pre-wrap;
   word-break: break-word;
 }
@@ -226,12 +226,12 @@ function onCopyClick(ev: MouseEvent): void {
 .md-body :deep(th),
 .md-body :deep(td) {
   padding: 7px 10px;
-  border: 1px solid #ebeef5;
+  border: 1px solid var(--kh-border-lighter);
   text-align: left;
 }
 
 .md-body :deep(th) {
-  background: #fafafa;
+  background: var(--kh-bg-subtle);
   font-weight: 600;
 }
 
@@ -244,10 +244,10 @@ function onCopyClick(ev: MouseEvent): void {
 .md-body :deep(.md-img-broken) {
   display: inline-block;
   padding: 1px 6px;
-  background: #fdf6ec;
-  border: 1px dashed #e6a23c;
+  background: var(--el-color-warning-light-9);
+  border: 1px dashed var(--el-color-warning);
   border-radius: 3px;
   font-size: 12px;
-  color: #b88230;
+  color: var(--el-color-warning-dark-2);
 }
 </style>

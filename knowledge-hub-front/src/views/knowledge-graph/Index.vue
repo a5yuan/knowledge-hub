@@ -6,6 +6,7 @@ import type { ECElementEvent } from 'echarts/core'
 import GraphCanvas, { GRAPH_CATEGORIES } from '@/components/charts/GraphCanvas.vue'
 import GraphSearchBar from './components/GraphSearchBar.vue'
 import GraphStatsPanel from './components/GraphStatsPanel.vue'
+import { useChartPalette } from '@/utils/chartTokens'
 import { fetchGraphOverview, searchGraph, type GraphEdge, type GraphNode, type GraphOverview } from '@/api/graph'
 
 /**
@@ -15,6 +16,9 @@ import { fetchGraphOverview, searchGraph, type GraphEdge, type GraphNode, type G
  * 12 号工单：力导图 option 抽取为共享 GraphCanvas 组件（ai-qa 时间线图谱卡共用）。
  */
 const router = useRouter()
+
+/** 图例圆点配色：与画布节点同源（--kh-chart-*），暗色下一起变亮 */
+const { palette } = useChartPalette()
 
 // —— 状态 ——
 const loading = ref(false)
@@ -208,7 +212,7 @@ onMounted(async () => {
 
       <div class="legend-bar">
         <span v-for="c in GRAPH_CATEGORIES" :key="c.name" class="legend-item">
-          <span class="dot" :style="{ background: c.color }" />{{ c.name }}
+          <span class="dot" :style="{ background: palette[c.chartKey] }" />{{ c.name }}
         </span>
         <span class="legend-item"><span class="line mentions" />提及</span>
         <span class="legend-item"><span class="line related" />关联</span>
@@ -239,8 +243,8 @@ onMounted(async () => {
 .kg-aside {
   width: 180px;
   flex-shrink: 0;
-  background: #fff;
-  border: 1px solid #e4e7ed;
+  background: var(--kh-bg-card);
+  border: 1px solid var(--kh-border-light);
   border-radius: 8px;
   padding-top: 8px;
 }
@@ -248,7 +252,7 @@ onMounted(async () => {
 .aside-label {
   padding: 8px 20px 6px;
   font-size: 13px;
-  color: #909399;
+  color: var(--kh-text-secondary);
 }
 
 .aside-menu {
@@ -258,8 +262,8 @@ onMounted(async () => {
 .kg-main {
   flex: 1;
   min-width: 520px;
-  background: #fff;
-  border: 1px solid #e4e7ed;
+  background: var(--kh-bg-card);
+  border: 1px solid var(--kh-border-light);
   border-radius: 8px;
   padding: 16px;
   display: flex;
@@ -295,7 +299,7 @@ onMounted(async () => {
   gap: 14px;
   padding: 8px 4px 0;
   font-size: 12px;
-  color: #606266;
+  color: var(--kh-text-regular);
 }
 
 .legend-item {
@@ -305,7 +309,7 @@ onMounted(async () => {
 }
 
 .legend-item.muted {
-  color: #c0c4cc;
+  color: var(--kh-text-disabled);
 }
 
 .dot {
@@ -322,20 +326,20 @@ onMounted(async () => {
 }
 
 .line.mentions {
-  border-top: 2px solid #3b82f6;
+  border-top: 2px solid var(--kh-chart-edge-mention);
 }
 
 .line.related {
-  border-top: 2px dashed #9ca3af;
+  border-top: 2px dashed var(--kh-chart-edge-related);
 }
 
 .line.note {
-  border-top: 2px dotted #8b5cf6;
+  border-top: 2px dotted var(--kh-chart-tag);
 }
 
 .legend-tip {
   margin-left: auto;
-  color: #909399;
+  color: var(--kh-text-secondary);
 }
 
 .kg-right {

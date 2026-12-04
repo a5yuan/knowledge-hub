@@ -1,0 +1,159 @@
+/* ==========================================================================
+   暗色主题补丁层
+   --------------------------------------------------------------------------
+   为什么需要这一层：Element Plus 官方暗色包（theme-chalk/dark/css-vars.css）
+   覆盖了绝大部分组件，但有几处它管不到 —— 要么是本项目自研结构，要么是
+   EP 在暗色下仍然用「亮色思维」写的固定值。这里只补这些缺口，不重写组件。
+
+   每一条都对应一个「不改就瞎」的具体场景，注释里写明现象，便于日后判断能否删。
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   1) 表格斑马纹
+   现象：el-table 的 stripe 用 --el-fill-color-lighter 交替，暗色下这个值
+   是 #1d1d1d，与 --el-bg-color(#141414) 只差一点点，肉眼几乎看不出条纹，
+   但表头背景又是另一个灰 —— 三者糊成一片，用户分不清行边界。
+   做法：暗色下把条纹行提到 --el-fill-color-light，与表头形成明确层级。
+   -------------------------------------------------------------------------- */
+html.dark .el-table--striped .el-table__body tr.el-table__row--striped td.el-table__cell {
+  background-color: var(--el-fill-color-light);
+}
+
+/* 悬停态在暗色下要压过条纹色，否则鼠标划过条纹行毫无反馈 */
+html.dark .el-table__body tr:hover > td.el-table__cell {
+  background-color: var(--el-fill-color-dark);
+}
+
+/* --------------------------------------------------------------------------
+   2) 卡片阴影
+   现象：EP 暗色包给了 --el-box-shadow-light 等变量（纯黑大模糊），
+   但 el-card 默认 shadow="always" 用的 0 2px 12px 0 rgb(0 0 0 / 10%) 在
+   深底上完全不可见 —— 卡片和页面底同为深色时，边界消失了。
+   做法：暗色下把卡片阴影换成「亮边框 + 轻微阴影」，用边界而不是投影区分层次。
+   -------------------------------------------------------------------------- */
+html.dark .el-card {
+  border: 1px solid var(--el-border-color-light);
+  box-shadow: none;
+}
+
+/* --------------------------------------------------------------------------
+   3) 输入框边框
+   现象：EP 输入框默认边框 --el-border-color(#4c4d4f) 在 #141414 底上偏暗，
+   输入区边界很弱；聚焦前几乎看不出哪里能打字。
+   做法：暗色下把常规边框提亮一档到 --el-border-color-dark。
+   -------------------------------------------------------------------------- */
+html.dark .el-input__wrapper,
+html.dark .el-textarea__inner,
+html.dark .el-select__wrapper {
+  box-shadow: 0 0 0 1px var(--el-border-color-dark) inset;
+}
+
+html.dark .el-input__wrapper:hover,
+html.dark .el-select__wrapper:hover {
+  box-shadow: 0 0 0 1px var(--el-border-color-darker) inset;
+}
+
+/* --------------------------------------------------------------------------
+   4) 弹窗遮罩
+   现象：EP 暗色包给了 --el-mask-color: #000c，但 el-overlay 的默认底色
+   写在组件样式里且优先级更高，暗色下遮罩偏浅，弹窗后面的内容透出来抢注意力。
+   做法：直接压到 overlay 上，并给对话框本体一个比页面亮一级的底 + 亮边框，
+   让「浮层」在深色里立得起来。
+   -------------------------------------------------------------------------- */
+html.dark .el-overlay {
+  background-color: var(--el-mask-color);
+}
+
+html.dark .el-dialog,
+html.dark .el-drawer {
+  background-color: var(--el-bg-color-overlay);
+  border: 1px solid var(--el-border-color-light);
+}
+
+html.dark .el-dialog__header {
+  border-bottom: 1px solid var(--el-border-color-lighter);
+}
+
+/* 下拉/气泡/提示也属于浮层，同样需要与页面底拉开 */
+html.dark .el-popper {
+  border-color: var(--el-border-color-light);
+}
+
+/* --------------------------------------------------------------------------
+   5) 代码块 / 富文本内容区
+   现象：知识库的核心内容是 Markdown 渲染出的正文。正文容器若沿用卡片白底，
+   暗色下就是一块刺眼的白色矩形；行内代码的浅灰底同理。
+   这里的 --kh-code-* 变量已经在 tokens.css 里给了暗色值，
+   本段只补 EP 与浏览器默认没覆盖到的两处：表格表头、水平线。
+   -------------------------------------------------------------------------- */
+html.dark .el-table th.el-table__cell {
+  background-color: var(--el-fill-color-light);
+}
+
+/* 正文里的 a / hr / blockquote 由 MarkdownView 自己的令牌控制，
+   但它在暗色下如果继承到 EP 的浅色边框会几乎消失，这里补一条兜底 */
+html.dark .el-divider {
+  border-color: var(--el-border-color-light);
+}
+
+/* --------------------------------------------------------------------------
+   6) 滚动条
+   现象：color-scheme: dark 只让浏览器原生滚动条变深，但 EP 的 el-scrollbar
+   是自己画的 div，不跟随 color-scheme；暗色下会留一条亮色滑块。
+   -------------------------------------------------------------------------- */
+html.dark ::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+html.dark ::-webkit-scrollbar-track {
+  background: var(--el-fill-color-lighter);
+}
+
+html.dark ::-webkit-scrollbar-thumb {
+  background: var(--el-border-color);
+  border-radius: 4px;
+}
+
+html.dark ::-webkit-scrollbar-thumb:hover {
+  background: var(--el-border-color-dark);
+}
+
+/* --------------------------------------------------------------------------
+   7) 空状态插图
+   EP 的 el-empty 默认插图是浅灰线条图，暗色包虽然给了 --el-empty-fill-color-*，
+   但只在 html.dark 下生效 —— 这里确认它确实生效，若未生效则由下面这条兜底。
+   -------------------------------------------------------------------------- */
+html.dark .el-empty__image svg {
+  opacity: 0.75;
+}
+
+/* --------------------------------------------------------------------------
+   8) 富文本编辑器（Tiptap）内容区
+   现象：RichEditor 的 ProseMirror 编辑区背景由 EP/浏览器默认决定，
+   暗色下仍是白底黑字 —— 这是「知识库正文」最核心的输入面，必须显式覆盖。
+   -------------------------------------------------------------------------- */
+html.dark .ProseMirror {
+  background: var(--kh-bg-card);
+  color: var(--kh-text-primary);
+}
+
+html.dark .ProseMirror:focus {
+  outline: none;
+}
+
+/* 编辑器工具栏按钮在深底上默认图标色偏暗 */
+html.dark .rich-content :deep(.el-button) {
+  color: var(--el-text-color-regular);
+}
+
+/* --------------------------------------------------------------------------
+   9) 图片 / 画布占位
+   现象：内容区里的图片若带白底（截图、图表导出图），暗色下会是一块白斑。
+   不做反色（反色会毁掉照片），只给一个中性底 + 细边框，让它在深色里
+   至少是个「有意的图」，而不是渲染错误。
+   -------------------------------------------------------------------------- */
+html.dark .md-body :deep(img),
+html.dark .rich-content :deep(img) {
+  background: var(--el-fill-color-lighter);
+}

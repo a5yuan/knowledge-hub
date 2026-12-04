@@ -116,6 +116,6 @@ async function submit(): Promise<void> {
 .type-hint {
   margin-left: 10px;
   font-size: 12px;
-  color: #909399;
+  color: var(--kh-text-secondary);
 }
 </style>

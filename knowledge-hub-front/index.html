@@ -4,6 +4,31 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>企业智能知识库系统</title>
+    <!--
+      主题预置（防闪白）：必须在样式表生效前同步执行。
+      如果等到 main.ts 挂载后再写 data-theme，暗色用户会先看到一帧纯白页面再变黑，
+      夜间非常刺眼。这里内联而不是放进 main.ts，就是因为 main.ts 是 module，
+      执行时机在首屏绘制之后。
+      逻辑与 src/composables/useTheme.ts 保持一致：手选优先，否则跟随系统。
+    -->
+    <script>
+      (function () {
+        try {
+          var stored = localStorage.getItem('kh_theme')
+          var theme =
+            stored === 'light' || stored === 'dark'
+              ? stored
+              : window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches
+                ? 'dark'
+                : 'light'
+          document.documentElement.dataset.theme = theme
+          // Element Plus 暗色包只认 html.dark
+          if (theme === 'dark') document.documentElement.classList.add('dark')
+        } catch (e) {
+          /* localStorage 被禁用时静默回落到亮色 */
+        }
+      })()
+    </script>
   </head>
   <body>
     <div id="app"></div>

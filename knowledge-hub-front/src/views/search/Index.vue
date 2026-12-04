@@ -346,7 +346,7 @@ onMounted(async () => {
 }
 
 .search-hero {
-  background: #fff;
+  background: var(--kh-bg-card);
   border-radius: 6px;
   padding: 20px;
   margin-bottom: 16px;
@@ -368,7 +368,7 @@ onMounted(async () => {
   align-items: center;
   margin-top: 14px;
   padding: 14px;
-  background: #f5f7fa;
+  background: var(--kh-bg-muted);
   border-radius: 6px;
 }
 
@@ -390,7 +390,7 @@ onMounted(async () => {
 
 .assist-label {
   font-size: 13px;
-  color: #909399;
+  color: var(--kh-text-secondary);
   flex-shrink: 0;
 }
 
@@ -401,11 +401,11 @@ onMounted(async () => {
 .assist-tag.hot .hot-count {
   margin-left: 2px;
   font-size: 11px;
-  color: #f56c6c;
+  color: var(--el-color-danger);
 }
 
 .empty-hint {
-  background: #fff;
+  background: var(--kh-bg-card);
   border-radius: 6px;
   padding: 40px 0;
 }
@@ -419,7 +419,7 @@ onMounted(async () => {
 
 .result-total {
   font-size: 13px;
-  color: #606266;
+  color: var(--kh-text-regular);
 }
 
 .q-text {
@@ -436,7 +436,7 @@ onMounted(async () => {
 
 .result-item,
 .result-card {
-  background: #fff;
+  background: var(--kh-bg-card);
   border-radius: 6px;
   padding: 16px 20px;
   cursor: pointer;
@@ -464,8 +464,8 @@ onMounted(async () => {
   flex-shrink: 0;
   font-size: 11px;
   font-weight: 600;
-  color: #fff;
-  background: #b0b6bf;
+  color: var(--kh-text-on-color);
+  background: var(--kh-file-txt);
   border-radius: 4px;
   padding: 1px 6px;
 }
@@ -478,7 +478,7 @@ onMounted(async () => {
   margin-top: 8px;
   font-size: 13px;
   line-height: 1.7;
-  color: #606266;
+  color: var(--kh-text-regular);
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -492,7 +492,7 @@ onMounted(async () => {
   gap: 8px;
   margin-top: 10px;
   font-size: 12px;
-  color: #909399;
+  color: var(--kh-text-secondary);
 }
 
 .crumb {
@@ -501,7 +501,7 @@ onMounted(async () => {
 
 .crumb::before {
   content: '分类：';
-  color: #909399;
+  color: var(--kh-text-secondary);
 }
 
 .meta-time {
