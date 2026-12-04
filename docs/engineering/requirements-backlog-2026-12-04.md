@@ -25,6 +25,22 @@ scope: 全栈（后端 NestJS + 前端 Vue3）
 | 待决策 | 2 | **2** | 0 | 0 |
 | **合计** | **25** | **25** | **0** | **0** |
 
+### 当前基线（2026-12-04 20:30 实测，覆盖各条提交时的快照数字）
+
+| 项 | 数值 | 怎么测的 |
+|---|---|---|
+| 后端测试 | **39 套 / 360 条全绿** | `npx jest` |
+| 前端测试 | **3 文件 / 33 条全绿** | `npx vitest run` |
+| 前端类型 | `vue-tsc -b` 无错 | — |
+| 图谱实体 | **251**（空描述 0） | `GET /kg/overview` → `stats.entities` |
+| 图谱关系边 | **161** | `stats.relatedEdges` |
+| MENTIONS 边 | **253** | `stats.mentionEdges` |
+| 公告表 | 4 条，`publish_time`/`expire_time` 均为 `date` | `information_schema` |
+
+> ⚠️ 各小节里的「38 suites / 354 tests」「32 套 302 条」等是**该条提交当时**的实测值，保留原样以便追溯。要看现状用上面这张表。
+>
+> ⚠️ 统计 `/kg/overview` 时注意 `nodes` 里混了 `kind: "document"` 的文档节点 —— 文档节点本来就没有 `description`，别把它算成「空描述实体」。实体数看 `stats.entities`（本轮我就先踩了这个坑，把 7 个文档节点误当成空描述实体）。
+
 ---
 
 ## 1. P0 安全与正确性
