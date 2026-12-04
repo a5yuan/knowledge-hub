@@ -3,6 +3,44 @@ import { HealthIndicatorService } from '@nestjs/terminus';
 import { DependencyProbesService } from './dependency-probes.service';
 
 /**
+ * ioredis 必须 mock：`probeRedis()` 是真的 `new Redis(...)` 去连 `REDIS_HOST:REDIS_PORT`。
+ *
+ * 其余五个探针都能从构造函数注进来，测试里换成 stub 就行；Redis 探针故意不复用业务
+ * 长连接（见 service 里的注释），所以客户端是在探针内部 new 的，测试无法从外部替换。
+ *
+ * 不 mock 的后果实测过：本机 Docker 里 Redis 活着 → 本地全绿；CI runner 上 6379 没人监听
+ * → `CONNECT_FAILED` → 「全部依赖健康」这条断言拿到 `down`，整条 CI 红。
+ * 也就是说这条单测偷偷依赖了真实中间件，属于测试自身的问题，不是被测代码的问题。
+ */
+jest.mock('ioredis', () => {
+  const instances: Array<{
+    connect: jest.Mock;
+    ping: jest.Mock;
+    disconnect: jest.Mock;
+    on: jest.Mock;
+  }> = [];
+  const FakeRedis = jest.fn().mockImplementation(() => {
+    const client = {
+      on: jest.fn(),
+      connect: jest.fn().mockResolvedValue(undefined),
+      ping: jest.fn().mockResolvedValue('PONG'),
+      disconnect: jest.fn(),
+    };
+    instances.push(client);
+    return client;
+  });
+  Object.assign(FakeRedis, { __instances: instances });
+  return { __esModule: true, default: FakeRedis };
+});
+
+/** 取 mock 出来的构造器（断言「探针确实走了假客户端」用） */
+function redisMock(): jest.Mock & { __instances: Array<{ ping: jest.Mock; connect: jest.Mock }> } {
+  return jest.requireMock<{
+    default: jest.Mock & { __instances: Array<{ ping: jest.Mock; connect: jest.Mock }> };
+  }>('ioredis').default;
+}
+
+/**
  * 健康检查探针语义测试：为什么重要 ——
  *
  * 健康检查最容易写成的样子是「永远返回 200」。那样 livenessProbe 与 readinessProbe
@@ -129,6 +167,7 @@ describe('DependencyProbesService', () => {
 
   it('全部依赖健康时每一项都是 up', async () => {
     const service = makeService();
+    const before = redisMock().__instances.length;
     const results = await Promise.all(
       service.probes.map((p) => service.runProbe(p)),
     );
@@ -138,6 +177,16 @@ describe('DependencyProbesService', () => {
         expect(value.status).toBe('up');
       }
     }
+
+    /**
+     * 断言 Redis 探针走的是假客户端：这条用例曾经因为「本机恰好有 Redis」而绿、
+     * CI 上红。加上这层断言后，一旦哪天 mock 失效（比如 import 方式变了），
+     * 会直接失败在「没新建假客户端」上，而不是靠环境差异才暴露。
+     */
+    const created = redisMock().__instances.slice(before);
+    expect(created).toHaveLength(1);
+    expect(created[0].connect).toHaveBeenCalledTimes(1);
+    expect(created[0].ping).toHaveBeenCalledTimes(1);
   });
 
   it('RabbitMQ 只看连接状态：未连接即 down', async () => {
