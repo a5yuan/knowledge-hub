@@ -30,10 +30,14 @@ describe('stripCitationMarkers（注入历史时剥离旧编号）', () => {
     );
   });
 
-  it('不误伤其它数字：4 位以上、[n,m] 形式都不动', () => {
-    expect(stripCitationMarkers('编号 [1234] 与 [1,2]')).toBe(
-      '编号 [1234] 与 [1,2]',
+  it('不误伤四位以上数字（年份等）', () => {
+    expect(stripCitationMarkers('编号 [1234] 与 [2026]')).toBe(
+      '编号 [1234] 与 [2026]',
     );
+  });
+
+  it('剥掉多编号组与全角标记（G3 4.4.4：旧实现漏掉这些形态）', () => {
+    expect(stripCitationMarkers('甲 [1,3] 乙 [2、4] 丙【5】')).toBe('甲  乙  丙');
   });
 
   it('幂等：连续调用两次结果相同', () => {
@@ -66,6 +70,12 @@ describe('findInvalidCitations（越界引用编号检测）', () => {
   it('[Wn] 走 web 局部编号映射，不计入越界', () => {
     expect(findInvalidCitations('（来源: 某某）[W1]', 0)).toEqual([]);
   });
+
+  it('多编号组里的越界编号也要报（G3 4.4.4 实测到的那一例：[1,3] + 1 条来源）', () => {
+    expect(findInvalidCitations('上限 600 元 [1]\n[1,3]', 1)).toEqual([3]);
+    expect(findInvalidCitations('甲 [1、3] 乙 [2,9]', 2)).toEqual([3, 9]);
+    expect(findInvalidCitations('甲【3】乙 [ 4 ]', 1)).toEqual([3, 4]);
+  });
 });
 
 describe('CitationStreamFilter（流式丢弃越界编号）', () => {
@@ -95,9 +105,45 @@ describe('CitationStreamFilter（流式丢弃越界编号）', () => {
     expect(f.push('2] 段')).toBe('[2] 段');
   });
 
-  it('[备注]、[W1]、[1,2] 这类不算引用，原样放行', () => {
+  it('[备注]、[W1] 这类不算引用，原样放行', () => {
     const f = mk(0);
-    expect(f.push('[备注] [W1] [1,2]')).toBe('[备注] [W1] [1,2]');
+    expect(f.push('[备注] [W1]')).toBe('[备注] [W1]');
+  });
+
+  it('合法时多编号组原样下发，不做任何改写', () => {
+    expect(mk(3).push('资料 [1,3] 与 [2、3]')).toBe('资料 [1,3] 与 [2、3]');
+  });
+
+  it('组内部分越界：只摘掉越界编号，保留合法引用（G3 4.4.4）', () => {
+    const f = mk(1);
+    expect(f.push('上限 600 元 [1,3]')).toBe('上限 600 元 [1]');
+    expect(f.droppedCount).toBe(1);
+    expect(f.droppedList).toEqual([3]);
+  });
+
+  it('组内全部越界：整组丢弃并逐个计数', () => {
+    const f = mk(1);
+    expect(f.push('甲 [2,3] 乙【4】 丙 [ 5 ]')).toBe('甲  乙 丙 ');
+    expect(f.droppedCount).toBe(4);
+    expect(f.droppedList).toEqual([2, 3, 4, 5]);
+  });
+
+  it('全角标记与带空格标记：合法保留、越界摘掉', () => {
+    expect(mk(2).push('甲【2】乙')).toBe('甲【2】乙');
+    const f = mk(1);
+    expect(f.push('甲【3】乙 [ 2 ]')).toBe('甲乙 ');
+  });
+
+  it('多编号组被拆在两个 delta 里也能判出来', () => {
+    const f = mk(1);
+    expect(f.push('上限 [1,')).toBe('上限 ');
+    expect(f.push('3] 元')).toBe('[1] 元');
+  });
+
+  it('四位数字（年份）不会被当成引用标记', () => {
+    const f = mk(1);
+    expect(f.push('2026 年 [2026] 计划')).toBe('2026 年 [2026] 计划');
+    expect(f.droppedCount).toBe(0);
   });
 
   it('合法上限实时变化：先来的越界、后来的合法', () => {
