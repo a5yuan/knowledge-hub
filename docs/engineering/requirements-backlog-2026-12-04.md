@@ -21,9 +21,9 @@ scope: 全栈（后端 NestJS + 前端 Vue3）
 | P1 数据正确性 | 4 | **4** | 0 | 0 |
 | P2 体验 | 4 | **4** | 0 | 0 |
 | 功能缺口 | 6 | **6** | 0 | 0 |
-| 工程债 | 6 | **5** | 1 | 0 |
+| 工程债 | 6 | **6** | 0 | 0 |
 | 待决策 | 2 | 0 | 0 | 2 |
-| **合计** | **24** | **21** | **1** | **2** |
+| **合计** | **24** | **22** | **0** | **2** |
 
 ---
 
@@ -77,7 +77,7 @@ scope: 全栈（后端 NestJS + 前端 Vue3）
 
 - 4 处：`kg.service.ts` 的 `searchGraph` 实体分支、`searchSeeds`、`overview` 实体行、`nodes(entity)`，全部是
   `last([x IN collect(mr.description) WHERE x IS NOT NULL])`。`collect()` 不保证产出顺序，`last()` 可能取到旧描述。
-- **修复**（本次）：
+- **修复**（`50631c2`）：
   - 新增 `src/kg/latest-description.ts`：把「排序键 + 描述」打包成列表取 `max()` ——
     `max(CASE WHEN mr.description IS NOT NULL THEN [coalesce(mr.updated_at, 0), chk.chunkIndex, mr.description] END)`。
     列表比较是字典序（写入时间 → `chunkIndex`），结果与输入顺序无关；`CASE` 让空描述不参与聚合，计数语义不变。
@@ -195,7 +195,7 @@ scope: 全栈（后端 NestJS + 前端 Vue3）
 
 ---
 
-## 5. 工程债 `✅ 5/6 已完成`
+## 5. 工程债 `✅ 6/6 已完成`
 
 派发计划与文件边界：`docs/engineering/engineering-debt-plan-2026-12-04.md`
 证据目录：`docs/engineering/evidence/2026-12-04-debt/`（11 张亮/暗截图）
@@ -203,7 +203,7 @@ scope: 全栈（后端 NestJS + 前端 Vue3）
 | # | 项 | 实测证据（改前） | 结论 | 提交 |
 |---|---|---|---|---|
 | 5.1 | 前端零测试 | scripts 只有 dev/build/preview/lint/format，**无 test**；devDeps 无任何测试框架；`src/` 下 0 个 `*.spec.*` | ✅ **已修**：vitest + @vue/test-utils + jsdom，**3 文件 33 条**全绿。覆盖 `toBackendListQuery`（筛选参数组装 / zone 语义 / 雪花 ID 分流）、`hasPermission`（admin 短路 + fail-closed 越权防护）、`renderMarkdown`（XSS 姿态：script 转义、`javascript:` 锚点、`rel=noopener`） | `885594e` |
-| 5.2 | `ai-agent.service.ts` 1806 行 | 实测 **1845 行**；`streamChatInner` 228→991 = **763 行** | 🔧 **重构中**：已拆出 `agent-loop.ts`(577) + `agent-prompt.ts`(99) + 379 行特征测试，主文件 **1845 → 1228 行**；待真实 SSE 三题回归验证 | — |
+| 5.2 | `ai-agent.service.ts` 1806 行 | 实测 **1845 行**；`streamChatInner` 228→991 = **763 行** | ✅ **已修**：`streamChatInner` **763 → 186 行**，主文件 **1845 → 1181 行**。拆出 `agent-loop.ts`(577)/`model-factory.ts`(211)/`graph-presearch.ts`(227)/`agent-prompt.ts`(99)/`tool-gate.ts`(67)/`stream-events.ts`(41)。**先补 47 条特征测试再动手**，jest 32 套 302 条 → 37 套 349 条；真实 SSE 三题类型集合/事件顺序/来源条数全一致，KB 题答案逐字相同；预算 0 下 `data-tool-denial` 仍可达 | `4711a0f` |
 | 5.3 | 主包 1.28 MB（gzip 413 KB） | `index-CRGSLZMK.js` = **1,286,724 B** / gzip 415,425 B | ✅ **已修**：主包 **433,070 B（−66.4%）**，gzip 139,428 B（−276 KB）；全部 JS 2,526,769 → 2,191,349 B。①EP 全量→按需（91→46 组件，−853 KB）②**删掉** manualChunks 对 EP 的手工切分反而再省 335 KB | `885594e` |
 | 5.4 | 无 CI / Dockerfile / Swagger / 健康检查 | 无 `.github/workflows`；无根 Dockerfile（只有 `elasticsearch/Dockerfile`）；`grep SwaggerModule` **0 命中** | ✅ **已修**：`/health`（live/ready 语义分离）+ `/api-docs`（63 path / 18 tag / bearer）+ 前后端多阶段 Dockerfile + 3-job CI | `40b7650` |
 | 5.5 | refresh token 无服务端吊销 | PG 里**无任何** token/refresh 表，refresh 是纯 JWT 无状态 | ✅ **已修**：`kh_refresh_token` 白名单（存 sha256 哈希）。登出后 refresh → **401**，旧 token 重放 → **401**，改密/禁用/删除全失效；顺手修掉「同一秒登录两次 token 字节相同」撞唯一索引的真缺陷（加 `jti`）。**前端登出也已接上**（`stores/user.ts` 先调接口再清本地，失败不阻断，3 条测试钉住） | `6133765` + 本次前端改动 |
@@ -219,7 +219,8 @@ scope: 全栈（后端 NestJS + 前端 Vue3）
 
 | 项 | 状态 | 说明 |
 |---|---|---|
-| 5.2 `streamChatInner` 收尾 | 🔧 进行中 | 主文件已降到 1228 行，待真实 SSE 三题回归 |
+| 5.2 遗留：`runPreRetrieval` 仍 ~170 行 | ⚠️ 判断为得不偿失 | ctx 6 进 6 出，本质是「一条直线 + 5 个事件下发」，硬拆只会把 ctx 拆得更碎。它是 service 里现在第二大的方法 |
+| 5.2 发现 3 个原有 bug | ⬜ 未修，另开工单 | ①`filterCitedSources` 的 domain hint 只认半角括号，全角 `（来源: xxx）` 不算 hint → 触发「过滤为空回退全量」→ 多下发知识库来源 ②`MAX_ITERATIONS=5` 且第 5 步全被拒时无收尾轮 → answer 为空 → 用户看到「（本次回答未生成内容）」 ③`maybeForceRetrieve` 未传 `scope`（当前无功能影响，属潜在漏点） |
 | 图标库 230 KB 未砍 | ⬜ | 菜单表把图标名当**字符串**存（`icon: 'Odometer'`），再经 `<component :is>` 动态解析 —— 依赖全局注册，按需插件看不到这些名字。要拿这 230 KB 必须把菜单表改成图标组件引用（改 `.vue`） |
 | EP 样式仍全量 364 KB | 🚫 刻意保留 | `importStyle: false` 是主动选择：主题改造与逐组件样式切换同时做会让暗色覆盖面跟着变、冲突难定位。JS 侧收益已全额拿到 |
 | 表格斑马纹暗色 | ⚠️ 代码正确未观测 | 列表只有 9 行且未开 `stripe`，没有数据能证明修复生效 |
