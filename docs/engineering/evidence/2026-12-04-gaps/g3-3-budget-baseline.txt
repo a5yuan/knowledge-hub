@@ -1,0 +1,168 @@
+data: {"type":"start","data":{"messageId":"msg_1796371238567"}}
+
+data: {"type":"data-session","data":{"sessionId":"7534527071347806208"}}
+
+data: {"type":"data-status","data":{"stage":"plan","text":"识别意图..."}}
+
+data: {"type":"data-plan","data":{"intent":"web","suggestedTerms":["甘肃","兰州","天气","预报"]}}
+
+data: {"type":"data-status","data":{"stage":"plan","text":"意图：联网 · 聚焦查询：甘肃 兰州 天气 预报"}}
+
+data: {"type":"data-status","data":{"stage":"memory","text":"回忆相关记忆..."}}
+
+data: {"type":"start-step","data":{"step":1}}
+
+data: {"type":"data-status","data":{"stage":"web","text":"正在搜索网页..."}}
+
+data: {"type":"data-web-search","data":{"query":"甘肃兰州今天天气预报","results":[{"title":"甘肃兰州今天天气_兰州天气预报 - 天气网","url":"https://www.tianqi1.cn/lanzhou/today.html"},{"title":"兰州今天天气预报_兰州24小时逐小时预报_实时天气更新_知云天气网","url":"https://lanzhou.pizsalad.com"},{"title":"兰州天气预报-甘肃兰州市今天明天以及未来一周7天天气预报查询-旅游天气网","url":"https://mytxly.com/lanzhou"},{"title":"甘肃兰州天气预报10天查询_气象网","url":"https://www.qixiangwang.cn/lanzhou10tian.htm"},{"title":"甘肃兰州天气预报7天查询(一周)_气象网","url":"https://www.qixiangwang.cn/lanzhou.htm"}]}}
+
+data: {"type":"data-surface","data":{"surface":{"surfaceId":"s_mx8p234m_7","root":"root","nodes":{"root":{"type":"stack","props":{"gap":8},"children":["links"]},"links":{"type":"webLinks","props":{"query":"甘肃兰州今天天气预报","results":[{"title":"甘肃兰州今天天气_兰州天气预报 - 天气网","url":"https://www.tianqi1.cn/lanzhou/today.html"},{"title":"兰州今天天气预报_兰州24小时逐小时预报_实时天气更新_知云天气网","url":"https://lanzhou.pizsalad.com"},{"title":"兰州天气预报-甘肃兰州市今天明天以及未来一周7天天气预报查询-旅游天气网","url":"https://mytxly.com/lanzhou"},{"title":"甘肃兰州天气预报10天查询_气象网","url":"https://www.qixiangwang.cn/lanzhou10tian.htm"},{"title":"甘肃兰州天气预报7天查询(一周)_气象网","url":"https://www.qixiangwang.cn/lanzhou.htm"}]},"children":[]}}}}}
+
+data: {"type":"start-step","data":{"step":2}}
+
+data: {"type":"text-start","data":{"id":"text_1"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"根据"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"最新公网"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"信息，甘肃"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"兰州今日"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"天气预报存在多个"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"来源差异，综合"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"如下：\n\n- **"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"主流趋势**：以"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"中雨或小"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"雨为主，部分"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"时段转晴或多"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"云 [W2]"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"[W3]；"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"  \n- **气温"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"范围**：最高"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"温约 14"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"–40°C"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"（不同来源差异"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"较大），最低温"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"约 0–"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"23°C "}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"[W2][W3"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"][W4]；"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"  \n- **风向风"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"力**：多"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"为东北风或"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"北风，2–3"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"级 [W1"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"][W4][W5"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"]；  \n- **湿度"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"**：普遍较高"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"，约 5"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"9%–7"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"1% [W"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"1][W2]；"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"  \n- **特别"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"提示**：紫外线"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"弱至强不"}}
+
+: ping
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"等，部分来源"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"提示“防晒强"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"”[W2"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"]，需结合"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"实际日照判断。\n\n⚠"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"️ 注意：各"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"平台数据更新时间与"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"预报模型不同，导致"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"温度和天气现象"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"存在明显分歧（如"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"[W2]报"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"“中雨转"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"晴、40°C”，"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"[W3]"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"报“阴转晴"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"、-2~"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"9°C”）。"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"建议出行前通过权威"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"渠道（如中国"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"气象局官网或“"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"中国天气”App"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"）获取实时更新"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"。\n\n(来源:"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":" www.tianqi"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"1.cn, lanz"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"hou.pizsal"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"ad.com, my"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"txly.com, q"}}
+
+data: {"type":"text-delta","data":{"id":"text_1","delta":"ixiangwang.cn)"}}
+
+data: {"type":"text-end","data":{"id":"text_1"}}
+
+data: {"type":"data-sources","data":{"sources":[{"index":1,"kind":"web","title":"甘肃兰州今天天气_兰州天气预报 - 天气网 — www.tianqi1.cn","url":"https://www.tianqi1.cn/lanzhou/today.html","excerpt":"| 时间 | 天气 | 温度 | 风向 | 湿度 | 紫外线 |\n ---  ---  --- |\n| 00:00 | 阴 | 17°C | 东北风3级 | 71% | 弱 |\n| 01:00 | 多云 | 17°C | 东北风3级 | 6","heading":null},{"index":2,"kind":"web","title":"兰州今天天气预报_兰州24小时逐小时预报_实时天气更新_知云天气网 — lanzhou.pizsalad.com","url":"https://lanzhou.pizsalad.com","excerpt":"### 兰州今天天气概况\n\n| 日期 | 天气 | 最高温 | 最低温 | 风向 | 湿度 |\n ---  ---  --- |\n| 今天09-01 | 中雨转晴 | 40°C | 23°C | 南风 3级 | 70% |\n\n### 生活指","heading":null},{"index":3,"kind":"web","title":"兰州天气预报-甘肃兰州市今天明天以及未来一周7天天气预报查询-旅游天气网 — mytxly.com","url":"https://mytxly.com/lanzhou","excerpt":"- 今天兰州天气 (星期三)白天：阴  \n  夜间：晴  \n  \\-2 ℃ ~ 9 ℃  \n  东风  \n  日出/日落： 07:56 / 17:50\n- 明天兰州天气 (星期四)白天：晴  \n  夜间：晴  \n  \\-4 ℃ ~ 14 ℃","heading":null},{"index":4,"kind":"web","title":"甘肃兰州天气预报10天查询_气象网 — www.qixiangwang.cn","url":"https://www.qixiangwang.cn/lanzhou10tian.htm","excerpt":"|  |  |  |  |  |\n ---  --- \n| 今天  2026年3月15日  周日 |  | 晴转多云  11～0℃   北风1-2 1m/s  降雨量：0.0mm | 日出日落|月初月落  今天：07:36 | 18:59 ","heading":null},{"index":5,"kind":"web","title":"甘肃兰州天气预报7天查询(一周)_气象网 — www.qixiangwang.cn","url":"https://www.qixiangwang.cn/lanzhou.htm","excerpt":"未来甘肃兰州天气预报3天\n\n 今天 (周三)  \n    11～0℃  \n   晴转多云  \n   北风1-2\n 明天 (周四)  \n     \n   12～1℃  \n   多云转晴  \n   西北风北风3-4转1-2\n 后天 (周五)  ","heading":null}]}}
+
+data: {"type":"finish","data":{"messageId":"msg_1796371238567","suggestions":[],"traceId":"cd139b7aa1c43bd1177d24f7be44f411"}}
+
+data: {"type":"data-suggestions","data":{"messageId":"msg_1796371238567","suggestions":["兰州今天最高温到底是多少？","兰州现在下不下雨？","兰州紫外线强度如何？","兰州今天适合出门吗？","兰州各城区天气有啥不同？","兰州未来三天天气趋势？"]}}
+

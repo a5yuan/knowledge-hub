@@ -1,0 +1,78 @@
+问题：加班餐补一个月最多能领多少？
+事件总数 29，wall=6018ms，usage 帧数=2
+
+--- 事件类型序列（尾部 12 个）---
+text-delta@3156ms → text-delta@3315ms → text-delta@3421ms → text-delta@3529ms → text-delta@3693ms → text-delta@3798ms → text-end@3823ms → data-sources@3823ms → usage@3823ms → finish@3823ms → usage@6018ms → data-suggestions@6018ms
+
+--- usage 帧 #1 @3823ms partial=false ---
+{
+  "entries": [
+    {
+      "stage": "plan",
+      "model": "qwen3.7-flash",
+      "input_tokens": 332,
+      "output_tokens": 64,
+      "estimated": false
+    },
+    {
+      "stage": "embedding",
+      "model": "qwen3.7-text-embedding-flash",
+      "input_tokens": 9,
+      "output_tokens": 0,
+      "estimated": true
+    },
+    {
+      "stage": "rerank",
+      "model": "gte-rerank-v2",
+      "input_tokens": 2406,
+      "output_tokens": 0,
+      "estimated": false
+    },
+    {
+      "stage": "grade",
+      "model": "qwen3.7-flash",
+      "input_tokens": 830,
+      "output_tokens": 105,
+      "estimated": false
+    },
+    {
+      "stage": "answer",
+      "model": "qwen-plus",
+      "input_tokens": 1724,
+      "output_tokens": 34,
+      "estimated": false
+    }
+  ]
+}
+
+--- usage 帧 #2 @6018ms partial=true ---
+{
+  "entries": [
+    {
+      "stage": "memory",
+      "model": "qwen3.7-flash",
+      "input_tokens": 190,
+      "output_tokens": 9,
+      "estimated": false
+    },
+    {
+      "stage": "suggestions",
+      "model": "qwen-plus",
+      "input_tokens": 1187,
+      "output_tokens": 76,
+      "estimated": false
+    }
+  ],
+  "partial": true
+}
+
+--- 按阶段聚合 ---
+plan         calls=1 in=332 out=64 estimated=false models=[qwen3.7-flash]
+embedding    calls=1 in=9 out=0 estimated=true models=[qwen3.7-text-embedding-flash]
+rerank       calls=1 in=2406 out=0 estimated=false models=[gte-rerank-v2]
+grade        calls=1 in=830 out=105 estimated=false models=[qwen3.7-flash]
+answer       calls=1 in=1724 out=34 estimated=false models=[qwen-plus]
+memory       calls=1 in=190 out=9 estimated=false models=[qwen3.7-flash]
+suggestions  calls=1 in=1187 out=76 estimated=false models=[qwen-plus]
+
+缺失阶段： （无）

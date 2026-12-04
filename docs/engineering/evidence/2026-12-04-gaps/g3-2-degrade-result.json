@@ -1,0 +1,500 @@
+{
+  "id": "s10",
+  "name": "降级有效性（5 个注入点 + 1 对照组）",
+  "status": "pass",
+  "metric": "5/5 注入点验证通过",
+  "target": "每点都满足：进程就绪 + 200 非空 + 日志命中降级标记",
+  "conclusion": "5 个注入点在故障下均保持主链路可用，且日志证实降级分支被实际走到；对照组建模正常",
+  "before_after": [
+    {
+      "id": "rerank-model",
+      "label": "Rerank 模型名不存在",
+      "ok_before": true,
+      "ok_after": true,
+      "elapsed_before": 8322,
+      "elapsed_after": 6471,
+      "answer_len_before": [
+        51,
+        29,
+        29
+      ],
+      "answer_len_after": [
+        51,
+        29,
+        29
+      ],
+      "rerank_ms_before": 402,
+      "rerank_ms_after": 64,
+      "top1_score_before": 0.6100395659570823,
+      "top1_score_after": 0.03278688524590164,
+      "items_before": 5,
+      "items_after": 5,
+      "degradation_marker": "\u001b[33m[Nest] 17480  - \u001b[39m2026/12/04 15:46:56 \u001b[33m   WARN\u001b[39m \u001b[38;5;3m[RerankService] \u001b[39m\u001b[33m重排接口响应异常 status=400 model=not-exist-model-v9 body={\"code\":\"InvalidParameter\",\"message\":\"Model not exist.\",\"request_id\":\"9f0b3c5c-3b95-96db-8c3a-73baf94ddeee\"}\u001b[39m"
+    },
+    {
+      "id": "rerank-url",
+      "label": "Rerank 端点不可达",
+      "ok_before": true,
+      "ok_after": true,
+      "elapsed_before": 8322,
+      "elapsed_after": 6310,
+      "answer_len_before": [
+        51,
+        29,
+        29
+      ],
+      "answer_len_after": [
+        51,
+        29,
+        29
+      ],
+      "rerank_ms_before": 402,
+      "rerank_ms_after": 2,
+      "top1_score_before": 0.6100395659570823,
+      "top1_score_after": 0.03278688524590164,
+      "items_before": 5,
+      "items_after": 5,
+      "degradation_marker": "\u001b[33m[Nest] 15208  - \u001b[39m2026/12/04 15:47:41 \u001b[33m   WARN\u001b[39m \u001b[38;5;3m[RerankService] \u001b[39m\u001b[33m重排接口调用失败 model=gte-rerank-v2，降级为 RRF 排序: fetch failed\u001b[39m"
+    },
+    {
+      "id": "es-down",
+      "label": "Elasticsearch 不可达（检索主库）",
+      "ok_before": true,
+      "ok_after": true,
+      "elapsed_before": 8322,
+      "elapsed_after": 7554,
+      "answer_len_before": [
+        51,
+        29,
+        29
+      ],
+      "answer_len_after": [
+        135,
+        61,
+        29
+      ],
+      "rerank_ms_before": 402,
+      "rerank_ms_after": null,
+      "top1_score_before": 0.6100395659570823,
+      "top1_score_after": null,
+      "items_before": 5,
+      "items_after": null,
+      "degradation_marker": "\u001b[33m[Nest] 40884  - \u001b[39m2026/12/04 15:48:28 \u001b[33m   WARN\u001b[39m \u001b[38;5;3m[AiAgentService] \u001b[39m\u001b[33m前置 KB 检索降级: connect ECONNREFUSED 127.0.0.1:9209\u001b[39m"
+    },
+    {
+      "id": "mem0-key",
+      "label": "Mem0 凭据失效",
+      "ok_before": true,
+      "ok_after": true,
+      "elapsed_before": 8322,
+      "elapsed_after": 6258,
+      "answer_len_before": [
+        51,
+        29,
+        29
+      ],
+      "answer_len_after": [
+        51,
+        29,
+        59
+      ],
+      "rerank_ms_before": 402,
+      "rerank_ms_after": 149,
+      "top1_score_before": 0.6100395659570823,
+      "top1_score_after": 0.6103460428687242,
+      "items_before": 5,
+      "items_after": 5,
+      "degradation_marker": "\u001b[33m[Nest] 6932  - \u001b[39m2026/12/04 15:49:05 \u001b[33m   WARN\u001b[39m \u001b[38;5;3m[Mem0Service] \u001b[39m\u001b[33mMem0 search 降级: mem0 /v2/memories/search/ → 401\u001b[39m"
+    },
+    {
+      "id": "redis",
+      "label": "Redis 不可达",
+      "ok_before": true,
+      "ok_after": true,
+      "elapsed_before": 8322,
+      "elapsed_after": 26191,
+      "answer_len_before": [
+        51,
+        29,
+        29
+      ],
+      "answer_len_after": [
+        51,
+        29,
+        29
+      ],
+      "rerank_ms_before": 402,
+      "rerank_ms_after": 150,
+      "top1_score_before": 0.6100395659570823,
+      "top1_score_after": 0.6100395659570823,
+      "items_before": 5,
+      "items_after": 5,
+      "degradation_marker": "\u001b[31m[Nest] 27096  - \u001b[39m2026/12/04 15:49:38 \u001b[31m  ERROR\u001b[39m \u001b[38;5;3m[RedisService] \u001b[39m\u001b[31mRedis 连接错误: connect ECONNREFUSED 127.0.0.1:6390\u001b[39m"
+    }
+  ],
+  "cases": [
+    {
+      "id": "baseline",
+      "label": "对照组：不注入任何故障",
+      "env": {},
+      "port": 3011,
+      "note": null,
+      "ready": true,
+      "ready_waited_ms": 40209,
+      "probes": [
+        {
+          "question": "加班餐补一个月最多能领多少？",
+          "status": 200,
+          "answer_len": 51,
+          "empty": false,
+          "elapsed_ms": 11479,
+          "error": null,
+          "slow": false
+        },
+        {
+          "question": "公司对员工养宠物有什么规定？",
+          "status": 200,
+          "answer_len": 29,
+          "empty": false,
+          "elapsed_ms": 8524,
+          "error": null,
+          "slow": false
+        },
+        {
+          "question": "你好，随便聊两句",
+          "status": 200,
+          "answer_len": 29,
+          "empty": false,
+          "elapsed_ms": 4963,
+          "error": null,
+          "slow": false
+        }
+      ],
+      "rag_probe": {
+        "status": 200,
+        "items": 5,
+        "rerank_ms": 402,
+        "top1_score": 0.6100395659570823,
+        "top1_title": "考勤与加班餐补制度",
+        "took_ms": 581
+      },
+      "all_ok": true,
+      "all_fast": true,
+      "log_matched": true,
+      "expect_log": null,
+      "log_samples": [],
+      "verdict": "degraded_ok",
+      "passed": true
+    },
+    {
+      "id": "rerank-model",
+      "label": "Rerank 模型名不存在",
+      "env": {
+        "RERANK_MODEL": "not-exist-model-v9"
+      },
+      "port": 3012,
+      "note": null,
+      "ready": true,
+      "ready_waited_ms": 29368,
+      "probes": [
+        {
+          "question": "加班餐补一个月最多能领多少？",
+          "status": 200,
+          "answer_len": 51,
+          "empty": false,
+          "elapsed_ms": 6898,
+          "error": null,
+          "slow": false
+        },
+        {
+          "question": "公司对员工养宠物有什么规定？",
+          "status": 200,
+          "answer_len": 29,
+          "empty": false,
+          "elapsed_ms": 8099,
+          "error": null,
+          "slow": false
+        },
+        {
+          "question": "你好，随便聊两句",
+          "status": 200,
+          "answer_len": 29,
+          "empty": false,
+          "elapsed_ms": 4415,
+          "error": null,
+          "slow": false
+        }
+      ],
+      "rag_probe": {
+        "status": 200,
+        "items": 5,
+        "rerank_ms": 64,
+        "top1_score": 0.03278688524590164,
+        "top1_title": "考勤与加班餐补制度",
+        "took_ms": 256
+      },
+      "all_ok": true,
+      "all_fast": true,
+      "log_matched": true,
+      "expect_log": "/重排接口响应异常.*not-exist-model-v9/",
+      "log_samples": [
+        "\u001b[33m[Nest] 17480  - \u001b[39m2026/12/04 15:46:56 \u001b[33m   WARN\u001b[39m \u001b[38;5;3m[RerankService] \u001b[39m\u001b[33m重排接口响应异常 status=400 model=not-exist-model-v9 body={\"code\":\"InvalidParameter\",\"message\":\"Model not exist.\",\"request_id\":\"9f0b3c5c-3b95-96db-8c3a-73baf94ddeee\"}\u001b[39m",
+        "\u001b[33m[Nest] 17480  - \u001b[39m2026/12/04 15:47:02 \u001b[33m   WARN\u001b[39m \u001b[38;5;3m[RerankService] \u001b[39m\u001b[33m重排接口响应异常 status=400 model=not-exist-model-v9 body={\"code\":\"InvalidParameter\",\"message\":\"Model not exist.\",\"request_id\":\"a5fbc99c-f977-907a-a8a5-528b31a67834\"}\u001b[39m",
+        "\u001b[33m[Nest] 17480  - \u001b[39m2026/12/04 15:47:04 \u001b[33m   WARN\u001b[39m \u001b[38;5;3m[RerankService] \u001b[39m\u001b[33m重排接口响应异常 status=400 model=not-exist-model-v9 body={\"code\":\"InvalidParameter\",\"message\":\"Model not exist.\",\"request_id\":\"51636048-e56d-9670-bb46-7823a5801e64\"}\u001b[39m",
+        "\u001b[33m[Nest] 17480  - \u001b[39m2026/12/04 15:47:13 \u001b[33m   WARN\u001b[39m \u001b[38;5;3m[RerankService] \u001b[39m\u001b[33m重排接口响应异常 status=400 model=not-exist-model-v9 body={\"code\":\"InvalidParameter\",\"message\":\"Model not exist.\",\"request_id\":\"0f8a5c6c-5426-99ce-95b6-114504545f86\"}\u001b[39m"
+      ],
+      "verdict": "degraded_ok",
+      "passed": true
+    },
+    {
+      "id": "rerank-url",
+      "label": "Rerank 端点不可达",
+      "env": {
+        "RERANK_API_URL": "http://127.0.0.1:9/rerank"
+      },
+      "port": 3013,
+      "note": null,
+      "ready": true,
+      "ready_waited_ms": 24566,
+      "probes": [
+        {
+          "question": "加班餐补一个月最多能领多少？",
+          "status": 200,
+          "answer_len": 51,
+          "empty": false,
+          "elapsed_ms": 6823,
+          "error": null,
+          "slow": false
+        },
+        {
+          "question": "公司对员工养宠物有什么规定？",
+          "status": 200,
+          "answer_len": 29,
+          "empty": false,
+          "elapsed_ms": 7366,
+          "error": null,
+          "slow": false
+        },
+        {
+          "question": "你好，随便聊两句",
+          "status": 200,
+          "answer_len": 29,
+          "empty": false,
+          "elapsed_ms": 4741,
+          "error": null,
+          "slow": false
+        }
+      ],
+      "rag_probe": {
+        "status": 200,
+        "items": 5,
+        "rerank_ms": 2,
+        "top1_score": 0.03278688524590164,
+        "top1_title": "考勤与加班餐补制度",
+        "took_ms": 223
+      },
+      "all_ok": true,
+      "all_fast": true,
+      "log_matched": true,
+      "expect_log": "/重排接口调用失败.*降级为 RRF 排序/",
+      "log_samples": [
+        "\u001b[33m[Nest] 15208  - \u001b[39m2026/12/04 15:47:41 \u001b[33m   WARN\u001b[39m \u001b[38;5;3m[RerankService] \u001b[39m\u001b[33m重排接口调用失败 model=gte-rerank-v2，降级为 RRF 排序: fetch failed\u001b[39m",
+        "\u001b[33m[Nest] 15208  - \u001b[39m2026/12/04 15:47:47 \u001b[33m   WARN\u001b[39m \u001b[38;5;3m[RerankService] \u001b[39m\u001b[33m重排接口调用失败 model=gte-rerank-v2，降级为 RRF 排序: fetch failed\u001b[39m",
+        "\u001b[33m[Nest] 15208  - \u001b[39m2026/12/04 15:47:49 \u001b[33m   WARN\u001b[39m \u001b[38;5;3m[RerankService] \u001b[39m\u001b[33m重排接口调用失败 model=gte-rerank-v2，降级为 RRF 排序: fetch failed\u001b[39m",
+        "\u001b[33m[Nest] 15208  - \u001b[39m2026/12/04 15:47:58 \u001b[33m   WARN\u001b[39m \u001b[38;5;3m[RerankService] \u001b[39m\u001b[33m重排接口调用失败 model=gte-rerank-v2，降级为 RRF 排序: fetch failed\u001b[39m"
+      ],
+      "verdict": "degraded_ok",
+      "passed": true
+    },
+    {
+      "id": "es-down",
+      "label": "Elasticsearch 不可达（检索主库）",
+      "env": {
+        "ES_NODE": "http://127.0.0.1:9209"
+      },
+      "port": 3014,
+      "note": null,
+      "ready": true,
+      "ready_waited_ms": 20074,
+      "probes": [
+        {
+          "question": "加班餐补一个月最多能领多少？",
+          "status": 200,
+          "answer_len": 135,
+          "empty": false,
+          "elapsed_ms": 13205,
+          "error": null,
+          "slow": false
+        },
+        {
+          "question": "公司对员工养宠物有什么规定？",
+          "status": 200,
+          "answer_len": 61,
+          "empty": false,
+          "elapsed_ms": 5702,
+          "error": null,
+          "slow": false
+        },
+        {
+          "question": "你好，随便聊两句",
+          "status": 200,
+          "answer_len": 29,
+          "empty": false,
+          "elapsed_ms": 3756,
+          "error": null,
+          "slow": false
+        }
+      ],
+      "rag_probe": {
+        "status": 500,
+        "error": "{\"statusCode\":500,\"message\":\"Internal server error\"}"
+      },
+      "all_ok": true,
+      "all_fast": true,
+      "log_matched": true,
+      "expect_log": "/前置 KB 检索降级/",
+      "log_samples": [
+        "\u001b[33m[Nest] 40884  - \u001b[39m2026/12/04 15:48:28 \u001b[33m   WARN\u001b[39m \u001b[38;5;3m[AiAgentService] \u001b[39m\u001b[33m前置 KB 检索降级: connect ECONNREFUSED 127.0.0.1:9209\u001b[39m",
+        "\u001b[33m[Nest] 40884  - \u001b[39m2026/12/04 15:48:34 \u001b[33m   WARN\u001b[39m \u001b[38;5;3m[AiAgentService] \u001b[39m\u001b[33m前置 KB 检索降级: connect ECONNREFUSED 127.0.0.1:9209\u001b[39m"
+      ],
+      "verdict": "degraded_ok",
+      "passed": true
+    },
+    {
+      "id": "mem0-key",
+      "label": "Mem0 凭据失效",
+      "env": {
+        "MEM0_API_KEY": "invalid-key-for-eval"
+      },
+      "port": 3015,
+      "note": null,
+      "ready": true,
+      "ready_waited_ms": 17060,
+      "probes": [
+        {
+          "question": "加班餐补一个月最多能领多少？",
+          "status": 200,
+          "answer_len": 51,
+          "empty": false,
+          "elapsed_ms": 6507,
+          "error": null,
+          "slow": false
+        },
+        {
+          "question": "公司对员工养宠物有什么规定？",
+          "status": 200,
+          "answer_len": 29,
+          "empty": false,
+          "elapsed_ms": 7121,
+          "error": null,
+          "slow": false
+        },
+        {
+          "question": "你好，随便聊两句",
+          "status": 200,
+          "answer_len": 59,
+          "empty": false,
+          "elapsed_ms": 5147,
+          "error": null,
+          "slow": false
+        }
+      ],
+      "rag_probe": {
+        "status": 200,
+        "items": 5,
+        "rerank_ms": 149,
+        "top1_score": 0.6103460428687242,
+        "top1_title": "考勤与加班餐补制度",
+        "took_ms": 337
+      },
+      "all_ok": true,
+      "all_fast": true,
+      "log_matched": true,
+      "expect_log": "/Mem0 (search|add) 降级/",
+      "log_samples": [
+        "\u001b[33m[Nest] 6932  - \u001b[39m2026/12/04 15:49:05 \u001b[33m   WARN\u001b[39m \u001b[38;5;3m[Mem0Service] \u001b[39m\u001b[33mMem0 search 降级: mem0 /v2/memories/search/ → 401\u001b[39m",
+        "\u001b[33m[Nest] 6932  - \u001b[39m2026/12/04 15:49:11 \u001b[33m   WARN\u001b[39m \u001b[38;5;3m[Mem0Service] \u001b[39m\u001b[33mMem0 search 降级: mem0 /v2/memories/search/ → 401\u001b[39m",
+        "\u001b[33m[Nest] 6932  - \u001b[39m2026/12/04 15:49:18 \u001b[33m   WARN\u001b[39m \u001b[38;5;3m[Mem0Service] \u001b[39m\u001b[33mMem0 search 降级: mem0 /v2/memories/search/ → 401\u001b[39m"
+      ],
+      "verdict": "degraded_ok",
+      "passed": true
+    },
+    {
+      "id": "redis",
+      "label": "Redis 不可达",
+      "env": {
+        "REDIS_HOST": "127.0.0.1",
+        "REDIS_PORT": "6390"
+      },
+      "port": 3016,
+      "note": "实测答案耗时明显高于其他组（见 probes.elapsed_ms），疑似 ioredis 重连退避 + 离线队列把命令挂起到重连，未修",
+      "ready": true,
+      "ready_waited_ms": 15367,
+      "probes": [
+        {
+          "question": "加班餐补一个月最多能领多少？",
+          "status": 200,
+          "answer_len": 51,
+          "empty": false,
+          "elapsed_ms": 17984,
+          "error": null,
+          "slow": false
+        },
+        {
+          "question": "公司对员工养宠物有什么规定？",
+          "status": 200,
+          "answer_len": 29,
+          "empty": false,
+          "elapsed_ms": 30319,
+          "error": null,
+          "slow": false
+        },
+        {
+          "question": "你好，随便聊两句",
+          "status": 200,
+          "answer_len": 29,
+          "empty": false,
+          "elapsed_ms": 30271,
+          "error": null,
+          "slow": false
+        }
+      ],
+      "rag_probe": {
+        "status": 200,
+        "items": 5,
+        "rerank_ms": 150,
+        "top1_score": 0.6100395659570823,
+        "top1_title": "考勤与加班餐补制度",
+        "took_ms": 365
+      },
+      "all_ok": true,
+      "all_fast": true,
+      "log_matched": true,
+      "expect_log": "/Redis 连接错误/",
+      "log_samples": [
+        "\u001b[31m[Nest] 27096  - \u001b[39m2026/12/04 15:49:38 \u001b[31m  ERROR\u001b[39m \u001b[38;5;3m[RedisService] \u001b[39m\u001b[31mRedis 连接错误: connect ECONNREFUSED 127.0.0.1:6390\u001b[39m",
+        "\u001b[31m[Nest] 27096  - \u001b[39m2026/12/04 15:49:38 \u001b[31m  ERROR\u001b[39m \u001b[38;5;3m[RedisService] \u001b[39m\u001b[31mRedis 连接错误: connect ECONNREFUSED 127.0.0.1:6390\u001b[39m",
+        "\u001b[31m[Nest] 27096  - \u001b[39m2026/12/04 15:49:38 \u001b[31m  ERROR\u001b[39m \u001b[38;5;3m[RedisService] \u001b[39m\u001b[31mRedis 连接错误: connect ECONNREFUSED 127.0.0.1:6390\u001b[39m",
+        "\u001b[31m[Nest] 27096  - \u001b[39m2026/12/04 15:49:38 \u001b[31m  ERROR\u001b[39m \u001b[38;5;3m[RedisService] \u001b[39m\u001b[31mRedis 连接错误: connect ECONNREFUSED 127.0.0.1:6390\u001b[39m",
+        "\u001b[31m[Nest] 27096  - \u001b[39m2026/12/04 15:49:39 \u001b[31m  ERROR\u001b[39m \u001b[38;5;3m[RedisService] \u001b[39m\u001b[31mRedis 连接错误: connect ECONNREFUSED 127.0.0.1:6390\u001b[39m"
+      ],
+      "verdict": "degraded_ok",
+      "passed": true
+    }
+  ],
+  "observations": [
+    {
+      "id": "redis",
+      "note": "实测答案耗时明显高于其他组（见 probes.elapsed_ms），疑似 ioredis 重连退避 + 离线队列把命令挂起到重连，未修"
+    }
+  ],
+  "caveats": [
+    "每个注入点起独立进程（独立 PORT），避免污染常驻的 :3000",
+    "判定要求「日志命中该类降级特有标记」，只看「200+有答案」会把没走到降级分支的情况误判为通过",
+    "rerank 的两条分支文案不同：HTTP 非 200 → 「重排接口响应异常」（无「降级」字样）；抛错/超时 → 「重排接口调用失败…降级为 RRF 排序」。匹配串必须先读代码再定",
+    "Redis 注入若导致进程起不来，判定为 server_not_ready 而非「降级失败」——起不来说明没有降级设计",
+    "baseline 是对照组：不注入任何故障，用来给出「触发前」的答案字数 / rerank_ms / top1 分数",
+    "es-down 注入的是 ES_NODE=http://127.0.0.1:9209（本机无监听），不动真实 9200；判据是「前置 KB 检索降级」",
+    "rerank 是否真的被跳过看两处：日志文案 + `/rag/search` 的 `rerank_ms`（生效>0）与 top1 分数量级（relevance_score 0~1 vs rrfScore ≈0.03）"
+  ]
+}

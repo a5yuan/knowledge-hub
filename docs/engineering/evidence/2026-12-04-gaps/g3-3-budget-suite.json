@@ -1,0 +1,39 @@
+{
+  "id": "s11",
+  "name": "预算拦截有效性",
+  "status": "pass",
+  "metric": "tool_calls 最大 2 / 上限 4",
+  "target": "≤4 且答案非空",
+  "conclusion": "未越界且未出空答案，但本轮未触顶 —— 拦截分支未被实际走到",
+  "budget_touched": false,
+  "budget_denials": 0,
+  "observation_limit": "G3 4.4.3 起后端起 data-tool-denial 帧：拒绝可直接观测（reason / budget_remaining）；tool_calls 仍是成功次数，二者之差 = 被拒次数",
+  "started_at": "2026-12-04T07:47:49.185Z",
+  "finished_at": "2026-12-04T07:48:08.183Z",
+  "results": [
+    {
+      "query": "请分别回答以下五个问题，每个都要给出依据：1) 加班餐补每天上限多少 2) 差旅住宿报销标准 3) 年假天数怎么计算 4) 王工在立项流程里负责什么 5) 量子计算采购审批流程是什么",
+      "intent": "knowledge_then_web",
+      "steps": 1,
+      "tool_calls": 2,
+      "tools": {
+        "retrieve_knowledge": 1,
+        "retrieve_graph": 1,
+        "web_search": 0,
+        "rewrite_query": 0
+      },
+      "within_budget": true,
+      "budget_touched": false,
+      "tool_denials": [],
+      "budget_denial_count": 0,
+      "answer_len": 455,
+      "empty_answer": false,
+      "still_searching": false,
+      "answer_preview": "1) 加班餐补每天上限多少  \n知识库中未说明“每天”上限，仅规定**每月上限为 600 元**，且工作日加班至 20:00 后可申领 30 元/次，周末加班同样按次核算并计入该月上限 [1]。\n\n2) 差旅住宿报销标准  \n知识库检索资料中**未提及差旅住宿报销标准**；当前提供的资料 [1][2] 及图谱关系 [3]–[9] 均不涉及差旅、报销或住宿相关内容。\n\n3) 年假天数怎么计算  \n知",
+      "wall_ms": 12864,
+      "ttft_event_ms": 49,
+      "ttft_text_ms": 3662,
+      "errors": []
+    }
+  ]
+}

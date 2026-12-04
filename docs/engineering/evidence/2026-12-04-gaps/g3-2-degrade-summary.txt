@@ -1,0 +1,48 @@
+===== baseline（对照组：不注入任何故障）=====
+注入：{}
+就绪：true（40209ms）
+命中降级标记：true
+
+
+===== rerank-model（Rerank 模型名不存在）=====
+注入：{"RERANK_MODEL":"not-exist-model-v9"}
+就绪：true（29368ms）
+命中降级标记：true
+[33m[Nest] 17480  - [39m2026/12/04 15:46:56 [33m   WARN[39m [38;5;3m[RerankService] [39m[33m重排接口响应异常 status=400 model=not-exist-model-v9 body={"code":"InvalidParameter","message":"Model not exist.","request_id":"9f0b3c5c-3b95-96db-8c3a-73baf94ddeee"}[39m
+[33m[Nest] 17480  - [39m2026/12/04 15:47:02 [33m   WARN[39m [38;5;3m[RerankService] [39m[33m重排接口响应异常 status=400 model=not-exist-model-v9 body={"code":"InvalidParameter","message":"Model not exist.","request_id":"a5fbc99c-f977-907a-a8a5-528b31a67834"}[39m
+[33m[Nest] 17480  - [39m2026/12/04 15:47:04 [33m   WARN[39m [38;5;3m[RerankService] [39m[33m重排接口响应异常 status=400 model=not-exist-model-v9 body={"code":"InvalidParameter","message":"Model not exist.","request_id":"51636048-e56d-9670-bb46-7823a5801e64"}[39m
+[33m[Nest] 17480  - [39m2026/12/04 15:47:13 [33m   WARN[39m [38;5;3m[RerankService] [39m[33m重排接口响应异常 status=400 model=not-exist-model-v9 body={"code":"InvalidParameter","message":"Model not exist.","request_id":"0f8a5c6c-5426-99ce-95b6-114504545f86"}[39m
+
+===== rerank-url（Rerank 端点不可达）=====
+注入：{"RERANK_API_URL":"http://127.0.0.1:9/rerank"}
+就绪：true（24566ms）
+命中降级标记：true
+[33m[Nest] 15208  - [39m2026/12/04 15:47:41 [33m   WARN[39m [38;5;3m[RerankService] [39m[33m重排接口调用失败 model=gte-rerank-v2，降级为 RRF 排序: fetch failed[39m
+[33m[Nest] 15208  - [39m2026/12/04 15:47:47 [33m   WARN[39m [38;5;3m[RerankService] [39m[33m重排接口调用失败 model=gte-rerank-v2，降级为 RRF 排序: fetch failed[39m
+[33m[Nest] 15208  - [39m2026/12/04 15:47:49 [33m   WARN[39m [38;5;3m[RerankService] [39m[33m重排接口调用失败 model=gte-rerank-v2，降级为 RRF 排序: fetch failed[39m
+[33m[Nest] 15208  - [39m2026/12/04 15:47:58 [33m   WARN[39m [38;5;3m[RerankService] [39m[33m重排接口调用失败 model=gte-rerank-v2，降级为 RRF 排序: fetch failed[39m
+
+===== es-down（Elasticsearch 不可达（检索主库））=====
+注入：{"ES_NODE":"http://127.0.0.1:9209"}
+就绪：true（20074ms）
+命中降级标记：true
+[33m[Nest] 40884  - [39m2026/12/04 15:48:28 [33m   WARN[39m [38;5;3m[AiAgentService] [39m[33m前置 KB 检索降级: connect ECONNREFUSED 127.0.0.1:9209[39m
+[33m[Nest] 40884  - [39m2026/12/04 15:48:34 [33m   WARN[39m [38;5;3m[AiAgentService] [39m[33m前置 KB 检索降级: connect ECONNREFUSED 127.0.0.1:9209[39m
+
+===== mem0-key（Mem0 凭据失效）=====
+注入：{"MEM0_API_KEY":"invalid-key-for-eval"}
+就绪：true（17060ms）
+命中降级标记：true
+[33m[Nest] 6932  - [39m2026/12/04 15:49:05 [33m   WARN[39m [38;5;3m[Mem0Service] [39m[33mMem0 search 降级: mem0 /v2/memories/search/ → 401[39m
+[33m[Nest] 6932  - [39m2026/12/04 15:49:11 [33m   WARN[39m [38;5;3m[Mem0Service] [39m[33mMem0 search 降级: mem0 /v2/memories/search/ → 401[39m
+[33m[Nest] 6932  - [39m2026/12/04 15:49:18 [33m   WARN[39m [38;5;3m[Mem0Service] [39m[33mMem0 search 降级: mem0 /v2/memories/search/ → 401[39m
+
+===== redis（Redis 不可达）=====
+注入：{"REDIS_HOST":"127.0.0.1","REDIS_PORT":"6390"}
+就绪：true（15367ms）
+命中降级标记：true
+[31m[Nest] 27096  - [39m2026/12/04 15:49:38 [31m  ERROR[39m [38;5;3m[RedisService] [39m[31mRedis 连接错误: connect ECONNREFUSED 127.0.0.1:6390[39m
+[31m[Nest] 27096  - [39m2026/12/04 15:49:38 [31m  ERROR[39m [38;5;3m[RedisService] [39m[31mRedis 连接错误: connect ECONNREFUSED 127.0.0.1:6390[39m
+[31m[Nest] 27096  - [39m2026/12/04 15:49:38 [31m  ERROR[39m [38;5;3m[RedisService] [39m[31mRedis 连接错误: connect ECONNREFUSED 127.0.0.1:6390[39m
+[31m[Nest] 27096  - [39m2026/12/04 15:49:38 [31m  ERROR[39m [38;5;3m[RedisService] [39m[31mRedis 连接错误: connect ECONNREFUSED 127.0.0.1:6390[39m
+[31m[Nest] 27096  - [39m2026/12/04 15:49:39 [31m  ERROR[39m [38;5;3m[RedisService] [39m[31mRedis 连接错误: connect ECONNREFUSED 127.0.0.1:6390[39m
