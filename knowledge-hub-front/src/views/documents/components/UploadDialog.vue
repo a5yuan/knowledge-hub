@@ -34,6 +34,8 @@ const meta = ref<MetaForm>({ categoryId: '', tagIds: [], visibility: 'private', 
  */
 const rules: FormRules = {
   categoryId: [{ required: true, message: '请选择文档分类', trigger: 'change' }],
+  // 有默认值，正常不会触发；显式给中文 message，避免为空时回落到 `visibility is required`
+  visibility: [{ required: true, message: '请选择可见范围', trigger: 'change' }],
 }
 
 watch(visible, (open) => {
