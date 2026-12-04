@@ -9,6 +9,11 @@ import {
   visibilityParams,
 } from './graph-visibility';
 import type { VisibilityScope } from '../es/visibility-scope';
+import {
+  descriptionFromKey,
+  latestDescriptionAgg,
+  latestDescriptionOr,
+} from './latest-description';
 
 /** 写图入参：分块结果与逐块抽取结果（下标一一对应） */
 export interface GraphInput {
@@ -227,7 +232,8 @@ export class KgService {
          MATCH (chk:Chunk {docId: m.docId, chunkIndex: m.chunkIndex})
          MERGE (e:Entity {name: m.name, type: m.type})
          MERGE (chk)-[mr:MENTIONS]->(e)
-         SET mr.description = coalesce(m.description, mr.description)`,
+         SET mr.description = coalesce(m.description, mr.description),
+             mr.updated_at = timestamp()`,
         { mentions },
       );
     }
@@ -345,11 +351,11 @@ export class KgService {
        WHERE (toLower(e.name) CONTAINS toLower($q) OR toLower(coalesce(e.description, '')) CONTAINS toLower($q))
          AND ${entityWhere}
          ${entityVis ? `AND ${entityVis}` : ''}
-       OPTIONAL MATCH (vdE:Document)-[:HAS_CHUNK]->(:Chunk)-[mrE:MENTIONS]->(e)
+       OPTIONAL MATCH (vdE:Document)-[:HAS_CHUNK]->(chkE:Chunk)-[mrE:MENTIONS]->(e)
          ${entityDocVis ? `WHERE ${entityDocVis}` : ''}
-       WITH e, last([x IN collect(mrE.description) WHERE x IS NOT NULL]) AS descFromVisible
+       WITH e, ${latestDescriptionAgg('mrE', 'chkE')}
        RETURN e.name AS name, e.type AS type,
-              coalesce(descFromVisible, e.description) AS description
+              ${latestDescriptionOr('e.description')} AS description
        ORDER BY e.name LIMIT $limit`,
       params,
     );
@@ -412,11 +418,11 @@ export class KgService {
      * 未过滤的调用方，必须在种子 MATCH 上补 `docVisibleClause('d', scope)`。
      */
     const seeds = (await this.neo4j.runRead(
-      `MATCH (d:Document)-[:HAS_CHUNK]->(:Chunk)-[mr:MENTIONS]->(e:Entity)
+      `MATCH (d:Document)-[:HAS_CHUNK]->(chkSeed:Chunk)-[mr:MENTIONS]->(e:Entity)
        WHERE toString(d.docId) IN $docIds
-       WITH e, last([x IN collect(mr.description) WHERE x IS NOT NULL]) AS descFromVisible
+       WITH e, ${latestDescriptionAgg('mr', 'chkSeed')}
        RETURN e.name AS name, e.type AS type,
-              coalesce(descFromVisible, e.description) AS description
+              ${latestDescriptionOr('e.description')} AS description
        ORDER BY name LIMIT $limit`,
       params,
     )) as unknown as KgEntityHit[];
@@ -505,13 +511,12 @@ export class KgService {
     const entityRows = await this.neo4j.runRead(
       `MATCH (e:Entity)
        ${entityVis ? `WHERE ${entityVis}` : ''}
-       OPTIONAL MATCH (vdO:Document)-[:HAS_CHUNK]->(:Chunk)-[mrO:MENTIONS]->(e)
+       OPTIONAL MATCH (vdO:Document)-[:HAS_CHUNK]->(chkO:Chunk)-[mrO:MENTIONS]->(e)
          ${docVisO ? `WHERE ${docVisO}` : ''}
-       WITH e, count(DISTINCT vdO) AS mentionCount,
-            last([x IN collect(mrO.description) WHERE x IS NOT NULL]) AS descFromVisible
+       WITH e, count(DISTINCT vdO) AS mentionCount, ${latestDescriptionAgg('mrO', 'chkO')}
        // 按 name 聚合同名节点的边：先收集 name，再统一数一次
        WITH e, e.name AS name, e.type AS type, e.description AS nodeDesc,
-            mentionCount, descFromVisible
+            mentionCount, ${descriptionFromKey()} AS descFromVisible
        OPTIONAL MATCH (an:Entity)-[r:RELATED_TO]-(bn:Entity)
          WHERE an.name = name
          ${relationVis ? `AND ${relationVis}` : ''}
@@ -683,11 +688,10 @@ export class KgService {
       label === 'entity'
         ? `OPTIONAL MATCH (vdE:Document)-[:HAS_CHUNK]->(chk:Chunk)-[mr:MENTIONS]->(e)
            ${entityDocVis ? `WHERE ${entityDocVis}` : ''}
-           WITH e, count(DISTINCT chk) AS mentionCount,
-                last([x IN collect(mr.description) WHERE x IS NOT NULL]) AS descFromVisible
+           WITH e, count(DISTINCT chk) AS mentionCount, ${latestDescriptionAgg('mr', 'chk')}
            // 工单 34：relatedCount 按 name 聚合，与 /kg/edges 同口径（同名不同 type 的节点会合并计数）
            WITH e.name AS name, e.type AS type, e.description AS nodeDesc,
-                mentionCount, descFromVisible
+                mentionCount, ${descriptionFromKey()} AS descFromVisible
            OPTIONAL MATCH (an:Entity)-[r:RELATED_TO]-(bn:Entity)
            WHERE an.name = name
            ${relationVis ? `AND ${relationVis}` : ''}

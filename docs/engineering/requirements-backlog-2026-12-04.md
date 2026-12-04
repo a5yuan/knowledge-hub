@@ -18,12 +18,12 @@ scope: 全栈（后端 NestJS + 前端 Vue3）
 | 组 | 总数 | ✅ 已修 | ⬜ 待修 | ❓/🚫 |
 |---|---|---|---|---|
 | P0 安全与正确性 | 2 | 2 | 0 | 0 |
-| P1 数据正确性 | 4 | 1 | 3 | 0 |
+| P1 数据正确性 | 4 | **4** | 0 | 0 |
 | P2 体验 | 4 | **4** | 0 | 0 |
 | 功能缺口 | 6 | **6** | 0 | 0 |
 | 工程债 | 6 | **5** | 1 | 0 |
 | 待决策 | 2 | 0 | 0 | 2 |
-| **合计** | **24** | **18** | **4** | **2** |
+| **合计** | **24** | **21** | **1** | **2** |
 
 ---
 
@@ -49,30 +49,42 @@ scope: 全栈（后端 NestJS + 前端 Vue3）
 
 ## 2. P1 数据正确性
 
-### 2.1 3 篇已发布文档缺索引 `⬜ 待修`
+### 2.1 3 篇已发布文档缺索引 `✅ 已修`
 
-- **对象**：`[E2E] 预算审批流程-v1`、`[E2E] 全员公告-v1`、`[E2E] 张三私有笔记-v1`
-- **根因（已定位）**：三篇的 `parseState=pending`，从未被解析就发布了；管线按设计跳过非 `success` 的文档，所以 chunks=0、doc 快照各 1。
+- **对象**：`[E2E] 预算审批流程-v1`、`[E2E] 全员公告-v1`、`[E2E] 张三私有笔记-v1`（id `7534101800…` 三篇，`status=1`、`deleted=false`）。
+- **根因（已定位）**：三篇的 `parseState=pending`、正文长度 0，从未被解析就发布了；管线按设计跳过非 `success` 的文档，所以 chunks=0、doc 快照各 1。
 - **不是** MQ 丢消息 —— 这条曾被误判。
-- **修法**：对账脚本判据对齐管线（正文非空 + `parse_state=success`），或对三篇强制重投解析。
+- **修复**（`16263f3`，走「判据对齐」这条修法）：`scripts/reconcile-index.mjs` 的 `missing_in_chunks` / `missing_in_graph` 判据改成与管线同一套 —— Mongo 正文非空 **且** `parse_state=success`，否则不计入差集，单独统计为「空正文已发布」。
+- **验收**：`node scripts/reconcile-index.mjs` 输出 `空正文已发布 3 篇（不计 missing_*）`，`missing_*` 差集 0 条 —— 不会再永久误报。
+- **遗留语义**：这三篇是 `create(status=1)` 直发（§7 认定是设计意图）+ 在线新建空正文的夹具，API 层面查得到、索引层查不到属预期。`approve` 路径已有空正文守卫（`document.service.ts` 第 571 行），只有直发能绕过；要彻底消掉得动 §7 那条设计边界，不在本轮范围。
 
-### 2.2 1 篇已归档文档仍有残留 `⬜ 待修`
+### 2.2 1 篇已归档文档仍有残留 `✅ 已修`
 
-- **当前对象**：`verify-guard`（`status=1` 但 `deleted=true`），chunks=18、doc=1。
-- **原对象** `[E2E] 已归档制度-v1` 已被清理替换。
-- **根因线索**：已归档那篇的 ES 快照 `created_at` 是 02:22:37.325，归档日志是 02:22:36.650 —— **快照是归档之后才建出来的**，`_version=1`、`status=1`。
-- **修法**：索引快照写入改 fail-closed（写前查 PG 当前 status/deleted）。
+- **原对象**：`verify-guard`（`status=1` 但 `deleted=true`），chunks=18、doc=1；原 `[E2E] 已归档制度-v1` 已被它替换。
+- **根因线索**：ES 快照 `created_at` 02:22:37.325 晚于归档日志 02:22:36.650 —— **快照是归档之后才建出来的**，`_version=1`、`status=1`。
+- **修复分两层**：
+  1. 代码（`16263f3`）：`pipeline/search-index.service.ts` 写入前回查 PG，非「已发布且未删除」直接丢弃消息并 `removeDoc`（fail-closed），竞态从源头堵死。
+  2. 存量数据：本次 `reconcile-index.mjs --fix` 清掉 12 篇残留（`verify-guard`、`qilong-browser-test`、9 篇 `[G1]`/`g1-*` 测试文档、2 篇同批夹具），三套索引各删一遍。
+- **验收**：复跑对账 `差集 0 条`；ES 直查 `kh_document` / `kh_chunk` 的 `doc_id:7534156803827830784` 均 `count=0`。
 
-### 2.3 17 条 MENTIONS 描述仍为 null `⬜ 待修`
+### 2.3 17 条 MENTIONS 描述仍为 null `✅ 已修`
 
-- MENTIONS 总 276 条，17 条无描述（旧文档未重建，对比 224 条有描述）。
-- ADR 0001 §3 规定实体描述必须来自可见 `MENTIONS` 边，不能取实体节点的全局字段。
+- 原状态：MENTIONS 276 条，17 条无描述（旧文档未重建）。
+- **现状实测**：MENTIONS **297 条，空描述 0 条**；`MATCH (e:Entity) WHERE e.description IS NOT NULL` 也是 **0** —— 描述已完全下沉到边上，实体节点全局值零残留，符合 ADR 0001 §3。
+- 补齐方式是旧文档重建（`buildGraph` 走 `mr.description = coalesce(m.description, mr.description)`），无需另写回填脚本。
 
-### 2.4 `last(collect())` 描述顺序不确定 `⬜ 待修`
+### 2.4 `last(collect())` 描述顺序不确定 `✅ 已修`
 
-- 4 处：`kg.service.ts:350 / 417 / 511 / 687`。
-- `collect()` 不保证顺序，`last()` 取到的可能不是最新一条。
-- **修法**：改用 `ORDER BY` 或在应用层按时间戳取最大值。
+- 4 处：`kg.service.ts` 的 `searchGraph` 实体分支、`searchSeeds`、`overview` 实体行、`nodes(entity)`，全部是
+  `last([x IN collect(mr.description) WHERE x IS NOT NULL])`。`collect()` 不保证产出顺序，`last()` 可能取到旧描述。
+- **修复**（本次）：
+  - 新增 `src/kg/latest-description.ts`：把「排序键 + 描述」打包成列表取 `max()` ——
+    `max(CASE WHEN mr.description IS NOT NULL THEN [coalesce(mr.updated_at, 0), chk.chunkIndex, mr.description] END)`。
+    列表比较是字典序（写入时间 → `chunkIndex`），结果与输入顺序无关；`CASE` 让空描述不参与聚合，计数语义不变。
+  - `buildGraph` 写 `MENTIONS` 边时补 `mr.updated_at = timestamp()`，作为第一排序键；历史边无该属性，`coalesce(..., 0)` 让它们稳定排在新边之后（重新发布过的文档自然胜出）。
+  - 4 个调用点统一改用 `latestDescriptionAgg()` / `descriptionFromKey()` / `latestDescriptionOr()`，不再各写一份 Cypher。
+- **测试**：新增 `src/kg/latest-description.spec.ts`（含源码守卫：`kg.service.ts` 里不允许再出现 `last(collect(...))`，且 `MENTIONS` 写入必须落 `updated_at`）。后端全量 **38 suites / 354 tests 全绿**。
+- **实测验收**：`work/verify-latest-desc.mjs` 对 287 个实体逐条比对「新 Cypher vs JS 参考实现」→ **不一致 0 个**；同一查询连跑 3 次结果字节一致；`EXPLAIN` 计划中 `collect` 出现 **0** 次。另 `work/verify-kg-queries.mjs` 跑通总览（287 行 / 445 ms）、节点分页（含 SKIP）、种子实体三条查询，空描述均为 0。
 
 ---
 
@@ -254,3 +266,4 @@ scope: 全栈（后端 NestJS + 前端 Vue3）
 | 2026-12-04 | 建立本文件，汇总 24 条；P0 两条已修（`a5b9ce9` / `19b45b2` / `6099541`）；P2 体验 4 条本轮修复并附浏览器截图证据；额外修复上传弹窗 `categoryId is required` 假报错（`47ad06c` / `ae5d86d`） |
 | 2026-12-04 | 更正：`verify-guard` 取代 `[E2E] 已归档制度-v1` 成为「已归档残留」对象；3 篇缺索引根因由「MQ 丢消息」更正为 `parseState=pending` 被管线按设计跳过 |
 | 2026-12-04 | P2 体验 4 条全部完成，共 19 张截图存 `docs/engineering/evidence/2026-12-04-p2/`（含 3 张终态回归：`z-final-*`）；验证期间产生的 5 篇测试文档已在 PG/Mongo/ES/Neo4j 四处清理，未删文档回到 16 篇基线 |
+| 2026-12-04 | **P1 四条收口**。2.4 改确定性取最新（新文件 `kg/latest-description.ts` + `MENTIONS.updated_at` + 源码守卫测试，全量 38 suites/354 tests 绿，287 实体实跑比对 0 差异）；2.2 存量 12 篇残留用 `reconcile-index --fix` 清空、复跑差集 0；2.3 实测 297/297 有描述、实体节点残留 0；2.1 判据对齐后 `missing_*` 永久误报消除（三篇空正文夹具按 §7 边界保留）。进度表 P1 由 1/3 未修更正为 4/4，合计 21 已修 / 1 待修 |
