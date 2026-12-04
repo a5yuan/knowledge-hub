@@ -37,8 +37,10 @@ const props = withDefaults(
     zoom?: number
     /** mini 模式：精简边样式/字号，适配时间线卡片内嵌 */
     mini?: boolean
+    /** 力导图无障碍名称（canvas 内容读屏器不可见，容器必须自带说明） */
+    ariaLabel?: string
   }>(),
-  { zoom: 1, mini: false },
+  { zoom: 1, mini: false, ariaLabel: '知识图谱关系图' },
 )
 
 const chartRef = ref<InstanceType<typeof VChart>>()
@@ -99,5 +101,7 @@ defineExpose({ getInstance: () => chartRef.value?.getInstance() })
 </script>
 
 <template>
-  <VChart ref="chartRef" :option="graphOption" :style="height ? { height: `${height}px` } : undefined" />
+  <!-- aria-label 一路透传给 VChart（它负责 role="img"），mini 卡片与全景页共用同一套语义 -->
+  <VChart ref="chartRef" :option="graphOption" :aria-label="ariaLabel"
+    :style="height ? { height: `${height}px` } : undefined" />
 </template>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox, type TableInstance } from 'element-plus'
 import {
@@ -171,8 +171,19 @@ const VISIBILITY_OPTIONS: { value: Visibility; label: string }[] = [
 
 const removedArchived = ref(0)
 
+/**
+ * 请求序号：列表请求之间互斥的「最新者胜」标记。
+ * 慢响应会晚于后发的请求返回（例如翻页前那次），若直接写回就会把新列表盖成旧数据；
+ * 每次请求自增取号，落地前比对序号，过期的响应整份丢弃。
+ */
+let reqSeq = 0
+
 async function fetchList(opts: { silent?: boolean } = {}): Promise<void> {
-  if (!opts.silent) loading.value = true
+  // silent 只用于解析状态轮询这类后台刷新：用户此刻可能在勾选准备批量操作，不能清掉他的勾选。
+  // 用户主动改条件（分区/筛选/翻页/每页条数/刷新/排序）都走非 silent，仍然清空勾选。
+  const silent = opts.silent === true
+  const seq = ++reqSeq
+  if (!silent) loading.value = true
   try {
     const result = await fetchDocuments(
       {
@@ -189,15 +200,27 @@ async function fetchList(opts: { silent?: boolean } = {}): Promise<void> {
       },
       userStore.user?.id ?? '',
     )
+    // 过期响应：已有更新的请求发出，本次结果整份丢弃（不写列表、不碰 loading、不动勾选）
+    if (seq !== reqSeq) return
+    // 勾选要在换掉 list 之前抓快照：表格 setData 会先清空内部选中态并回吐空 selection-change
+    const keptIds = silent ? new Set(selected.value.map((d) => d.id)) : undefined
     list.value = result.list
     total.value = result.total
     removedArchived.value = result.removedArchived ?? 0
-    selected.value = []
+    if (keptIds) void restoreSelection(keptIds, seq)
+    else clearSelection()
     syncParsePolling()
   } catch (error) {
+    // 过期请求的错误不弹窗：用户看到的应是新请求的结果，旧请求的失败是噪音
+    if (seq !== reqSeq) return
     ElMessage.error(error instanceof Error ? error.message : '加载文档列表失败')
   } finally {
-    loading.value = false
+    // 只有最新请求有资格收尾 loading，否则旧响应会提前摘掉新请求的加载态
+    if (seq === reqSeq) {
+      loading.value = false
+      // 列表换过 data 后表头可能重建，aria-sort 跟着重新标注
+      void syncSortAria()
+    }
   }
 }
 
@@ -216,6 +239,8 @@ watch([fileType, parseStatus, visibility], searchFromFirstPage)
 watch(folderId, searchFromFirstPage)
 watch(page, () => fetchList())
 watch(pageSize, searchFromFirstPage)
+// 列表/卡片视图切换会整块重建 DOM（表格 ref 换了），排序标注要重新打一遍
+watch(viewMode, () => void syncSortAria())
 
 async function switchZone(next: DocZone): Promise<void> {
   if (zone.value === next) return
@@ -265,6 +290,42 @@ onMounted(() => {
 const tableRef = ref<TableInstance>()
 const selected = ref<DocumentWithOwner[]>([])
 
+/**
+ * 列表状态播报文案（配合模板里的 .sr-only + aria-live）。
+ * 只在这一句话变化时才播报：加载中 / 加载完 N 篇 / 空态。
+ * 不直接把 aria-live 挂在表格或卡片容器上，是因为一次刷新会替换几十个节点，
+ * 读屏器会把整块内容重念一遍 —— 那对用户是噪音，不是帮助。
+ */
+const listAnnouncement = computed(() => {
+  if (loading.value) return '正在加载文档列表'
+  if (list.value.length === 0) return '暂无文档'
+  return `已加载 ${list.value.length} 篇文档，共 ${total.value} 篇，第 ${page.value} 页`
+})
+
+/**
+ * 表格排序状态的无障碍标注（aria-sort）。
+ *
+ * 为什么需要手工补：Element Plus 只在列 sortable 时才自己写 aria-sort
+ * （table-header 里 `ariaSort: column.sortable ? column.order : void 0`）。
+ * 真实模式下这一列是 :sortable="false"（后端固定 created_at DESC），
+ * 于是「表里现在是倒序」这个事实完全没有进入无障碍树，读屏器用户只能听到一串时间。
+ * 而顺序确实存在，所以按实际情况补：真实模式固定 descending，mock 模式跟用户点击的 order 走。
+ *
+ * 为什么只能碰内部 DOM：el-table-column 没有「给 th 附加任意属性」的钩子
+ * （只有 label-class-name 这类类名钩子），模板层表达不出来。
+ */
+async function syncSortAria(): Promise<void> {
+  await nextTick()
+  const root = tableRef.value?.$el as HTMLElement | undefined
+  const th = root?.querySelector<HTMLElement>('th.col-created-at')
+  if (!th) return
+  let state: 'ascending' | 'descending' | 'none'
+  if (th.classList.contains('ascending')) state = 'ascending'
+  else if (th.classList.contains('descending')) state = 'descending'
+  else state = realMode.value ? 'descending' : 'none'
+  th.setAttribute('aria-sort', state)
+}
+
 function onSelectionChange(rows: DocumentWithOwner[]): void {
   selected.value = rows
 }
@@ -272,6 +333,31 @@ function onSelectionChange(rows: DocumentWithOwner[]): void {
 function clearSelection(): void {
   tableRef.value?.clearSelection()
   selected.value = []
+}
+
+/**
+ * 静默刷新后把勾选「续」回来（配合 el-table 的 row-key="id"）。
+ *
+ * 为什么要重挂而不是留空：el-table 每次拿到新的 data 数组都会走 setData → clearSelection，
+ * 内部选中态和 selected 一起被冲掉。这里按 id 把仍然存在于新列表里的行重新勾上，
+ * 已被筛掉/删掉的行自然落选（不报错、不残留幽灵勾选）。
+ */
+async function restoreSelection(keepIds: Set<string>, seq: number): Promise<void> {
+  if (keepIds.size === 0) return
+  // 等表格吃下新 data 并吐完清空事件，再按 id 认回新列表里的行对象
+  await nextTick()
+  // 等待期间可能又发了新请求：本次响应已过期，勾选交给最新那次响应决定
+  if (seq !== reqSeq) return
+  const rows = list.value.filter((d) => keepIds.has(d.id))
+  const table = tableRef.value
+  if (!table) {
+    // 卡片视图没有勾选列，保持 selected 与列表一致即可
+    selected.value = rows
+    return
+  }
+  table.clearSelection()
+  // toggleRowSelection 会连续回吐 selection-change，同步执行完最终态即全部保留行
+  rows.forEach((row) => table.toggleRowSelection(row, true))
 }
 
 async function onDownload(doc: DocumentWithOwner): Promise<void> {
@@ -469,32 +555,37 @@ function onPreview(doc: DocumentWithOwner): void {
 <template>
   <div class="documents-page">
     <!-- 左侧：四分区 + 文件夹树 -->
-    <el-aside class="doc-aside" width="200px">
+    <el-aside class="doc-aside" width="200px" aria-label="文档分区与文件夹">
       <div class="aside-title">文档管理</div>
-      <div v-for="z in ZONES" :key="z.key" class="zone-item" :class="{ active: zone === z.key }"
-        @click="switchZone(z.key)">
-        <el-icon>
+      <!-- 分区切换从 div 换成 <button>：原来只有 @click，键盘按不到、读屏器也只当它是普通文字。
+           aria-pressed 表达「当前选中哪个分区」，比文字变色更明确。 -->
+      <button v-for="z in ZONES" :key="z.key" type="button" class="zone-item" :class="{ active: zone === z.key }"
+        :aria-pressed="zone === z.key" @click="switchZone(z.key)">
+        <el-icon aria-hidden="true">
           <component :is="z.icon" />
         </el-icon>
         <span>{{ z.label }}</span>
-      </div>
+      </button>
 
       <div class="folder-head">
         文件夹
         <el-tooltip v-if="!realMode" content="当前为 Mock 通道，目录树为演示数据" placement="top">
-          <el-icon class="folder-hint">
+          <el-icon class="folder-hint" aria-hidden="true">
             <InfoFilled />
           </el-icon>
         </el-tooltip>
       </div>
-      <el-tree class="folder-tree" :data="treeData" node-key="id" :props="{ label: 'name' }" default-expand-all
-        highlight-current :current-node-key="''" @current-change="onFolderClick" />
+      <el-tree class="folder-tree" aria-label="文件夹目录树" :data="treeData" node-key="id" :props="{ label: 'name' }"
+        default-expand-all highlight-current :current-node-key="''" @current-change="onFolderClick" />
     </el-aside>
 
     <!-- 右侧：工具栏 + 列表 -->
     <div class="doc-main">
       <div class="toolbar">
-        <el-input v-model="keyword" class="search-input" placeholder="搜索文档名称、内容、上传人等" :prefix-icon="Search" clearable />
+        <!-- 搜索框只有 placeholder，没有可见 label：焦点一进入输入框 placeholder 还会消失，
+             读屏器就只剩「编辑框」。直接给控件补 aria-label 是 Element Plus 下最稳的绑定方式。 -->
+        <el-input v-model="keyword" class="search-input" aria-label="搜索文档名称、内容、上传人"
+          placeholder="搜索文档名称、内容、上传人等" :prefix-icon="Search" clearable />
         <template v-if="zone !== 'archive'">
           <el-button v-permission="'document:create'" :icon="Upload" @click="uploadVisible = true">批量上传</el-button>
           <el-button v-if="!realMode" v-permission="'document:create'" :icon="EditPen"
@@ -502,30 +593,40 @@ function onPreview(doc: DocumentWithOwner): void {
           <el-button :icon="FolderAdd" @click="onCreateFolder">新建文件夹</el-button>
         </template>
         <div class="toolbar-spacer" />
-        <el-select v-model="fileType" class="filter-select" placeholder="文件类型" clearable>
+        <!-- el-select 有独立的 ariaLabel prop（会传给内部 input），比塞 aria-label 更可靠 -->
+        <el-select v-model="fileType" class="filter-select" aria-label="按文件类型筛选" placeholder="文件类型" clearable>
           <el-option v-for="opt in FILE_TYPE_OPTIONS" :key="opt.value" :label="opt.label" :value="opt.value" />
         </el-select>
         <!-- 真实列表无解析/权限数据，筛选会变成无声空转（后端仅支持 title/状态/公开过滤），隐藏 -->
-        <el-select v-if="!realMode" v-model="parseStatus" class="filter-select" placeholder="解析状态" clearable>
+        <el-select v-if="!realMode" v-model="parseStatus" class="filter-select" aria-label="按解析状态筛选"
+          placeholder="解析状态" clearable>
           <el-option v-for="opt in PARSE_STATUS_OPTIONS" :key="opt.value" :label="opt.label" :value="opt.value" />
         </el-select>
-        <el-select v-if="!realMode" v-model="visibility" class="filter-select" placeholder="权限范围" clearable>
+        <el-select v-if="!realMode" v-model="visibility" class="filter-select" aria-label="按权限范围筛选"
+          placeholder="权限范围" clearable>
           <el-option v-for="opt in VISIBILITY_OPTIONS" :key="opt.value" :label="opt.label" :value="opt.value" />
         </el-select>
-        <el-button circle :icon="Refresh" title="刷新" @click="refreshAll" />
-        <el-radio-group v-model="viewMode" size="small">
-          <el-radio-button value="list">
-            <el-icon>
+        <!-- 圆形图标按钮：title 只在鼠标悬停时出现，读屏器不读，必须给 aria-label -->
+        <el-button circle :icon="Refresh" title="刷新" aria-label="刷新文档列表" @click="refreshAll" />
+        <!-- 视图切换只有图标：读屏器需要知道「这是列表视图/卡片视图」而不是「单选按钮」 -->
+        <el-radio-group v-model="viewMode" size="small" aria-label="切换视图模式">
+          <el-radio-button value="list" aria-label="列表视图">
+            <el-icon aria-hidden="true">
               <List />
             </el-icon>
           </el-radio-button>
-          <el-radio-button value="card">
-            <el-icon>
+          <el-radio-button value="card" aria-label="卡片视图">
+            <el-icon aria-hidden="true">
               <Grid />
             </el-icon>
           </el-radio-button>
         </el-radio-group>
       </div>
+
+      <!-- 列表状态播报区：只播报一句摘要。
+           不把 aria-live 挂到整张表格上的原因：表格每次刷新会替换几十个单元格，
+           读屏器会把整表内容重念一遍，等于噪音。这里 p 的内容变化才播报一次。 -->
+      <p class="sr-only" aria-live="polite">{{ listAnnouncement }}</p>
 
       <!-- 已归档行过滤提示（后端无法表达「非归档」，mine/public 混入 status=3 属已知偏差，工单 03） -->
       <el-alert v-if="realMode && removedArchived > 0" :title="`已隐藏 ${removedArchived} 条已归档文档（当前分区不含归档）`" type="info"
@@ -544,7 +645,8 @@ function onPreview(doc: DocumentWithOwner): void {
 
       <!-- 列表视图 -->
       <el-table v-if="viewMode === 'list'" ref="tableRef" v-loading="loading" :data="list" class="doc-table"
-        empty-text="暂无文档" :default-sort="{ prop: 'createdAt', order: 'descending' }" @sort-change="onSortChange"
+        aria-label="文档列表" row-key="id" empty-text="暂无文档"
+        :default-sort="{ prop: 'createdAt', order: 'descending' }" @sort-change="onSortChange"
         @selection-change="onSelectionChange">
         <el-table-column type="selection" width="42" />
         <el-table-column label="文档名称" min-width="260">
@@ -566,8 +668,10 @@ function onPreview(doc: DocumentWithOwner): void {
         <el-table-column label="文件类型" width="90">
           <template #default="{ row }">{{ fileTypeText(row as DocumentWithOwner) }}</template>
         </el-table-column>
-        <!-- 后端固定 created_at DESC，真实模式关闭排序（避免点击无反应的静默失败） -->
-        <el-table-column prop="createdAt" label="上传时间" width="180" :sortable="realMode ? false : 'custom'">
+        <!-- 后端固定 created_at DESC，真实模式关闭排序（避免点击无反应的静默失败）。
+             label-class-name 只是给这个表头打一个可定位的类名，供 syncSortAria() 补 aria-sort 用。 -->
+        <el-table-column prop="createdAt" label="上传时间" width="180" label-class-name="col-created-at"
+          :sortable="realMode ? false : 'custom'">
           <template #default="{ row }">{{ formatDateTime(row.createdAt) }}</template>
         </el-table-column>
         <el-table-column prop="ownerName" label="上传人" width="110">
@@ -606,21 +710,29 @@ function onPreview(doc: DocumentWithOwner): void {
         <el-table-column label="操作" width="170" fixed="right">
           <template #default="{ row }">
             <template v-if="zone !== 'archive'">
+              <!-- 行操作全是纯图标按钮：视觉上靠 tooltip 说明，读屏器拿不到 tooltip 文案。
+                   aria-label 里带上文档标题，否则一屏 10 行都是「下载」按钮，听不出点的是哪一篇。 -->
               <el-tooltip :content="previewTip(row as DocumentWithOwner)" placement="top">
                 <span class="preview-btn-wrap">
                   <el-button link type="primary" :icon="View" :disabled="!canPreview(row as DocumentWithOwner)"
+                    :aria-label="`预览文档「${(row as DocumentWithOwner).title}」`"
                     @click="onPreview(row as DocumentWithOwner)" />
                 </span>
               </el-tooltip>
               <el-tooltip v-if="realMode || (row as DocumentWithOwner).type === 'file'" content="下载">
-                <el-button link type="primary" :icon="Download" @click="onDownload(row as DocumentWithOwner)" />
+                <el-button link type="primary" :icon="Download"
+                  :aria-label="`下载文档「${(row as DocumentWithOwner).title}」`"
+                  @click="onDownload(row as DocumentWithOwner)" />
               </el-tooltip>
               <el-tooltip v-else v-permission="'document:edit'" content="编辑内容">
-                <el-button link type="primary" :icon="EditPen" @click="onOpenEditor(row as DocumentWithOwner)" />
+                <el-button link type="primary" :icon="EditPen"
+                  :aria-label="`编辑文档「${(row as DocumentWithOwner).title}」`"
+                  @click="onOpenEditor(row as DocumentWithOwner)" />
               </el-tooltip>
               <el-dropdown v-if="realMode" trigger="click"
                 @command="(cmd: string) => onRowCommand(cmd, row as DocumentWithOwner)">
-                <el-button link type="primary" :icon="MoreFilled" />
+                <el-button link type="primary" :icon="MoreFilled"
+                  :aria-label="`「${(row as DocumentWithOwner).title}」的更多操作`" />
                 <template #dropdown>
                   <!-- 真实模式按 docStatus 分支（spec 工单 03）：0 提审 / 1 下架+归档 / 2 等待 / 3 终态 -->
                   <el-dropdown-menu v-if="row.docStatus === 0">
@@ -644,7 +756,8 @@ function onPreview(doc: DocumentWithOwner): void {
               </el-dropdown>
               <el-dropdown v-else-if="canManage((row as DocumentWithOwner).ownerId)" trigger="click"
                 @command="(cmd: string) => onRowCommand(cmd, row as DocumentWithOwner)">
-                <el-button link type="primary" :icon="MoreFilled" />
+                <el-button link type="primary" :icon="MoreFilled"
+                  :aria-label="`「${(row as DocumentWithOwner).title}」的更多操作`" />
                 <template #dropdown>
                   <el-dropdown-menu>
                     <el-dropdown-item command="meta">编辑信息</el-dropdown-item>
@@ -750,14 +863,21 @@ function onPreview(doc: DocumentWithOwner): void {
   padding: 0 10px 12px;
 }
 
+/* 分区项现在是真的 <button>（键盘可达）：把浏览器默认按钮样式（边框/背景/居中）
+   清掉，让它看起来仍是原来的列表项 */
 .zone-item {
   display: flex;
   align-items: center;
   gap: 8px;
+  width: 100%;
   padding: 9px 10px;
+  border: none;
   border-radius: 4px;
+  background: transparent;
+  font-family: inherit;
   font-size: 14px;
   color: #303133;
+  text-align: left;
   cursor: pointer;
   margin-bottom: 2px;
 }
@@ -945,5 +1065,96 @@ function onPreview(doc: DocumentWithOwner): void {
 .total-text {
   font-size: 13px;
   color: #606266;
+}
+
+/* ==========================================================================
+   ≤1024px：侧栏收窄，宽度让给表格。
+   原侧栏写死 200px（el-aside width="200px" → --el-aside-width 内联变量），
+   表格列合计 ~1184px，窄桌面下表格几乎没有可视宽度。这里用 CSS 变量覆盖，
+   模板的 width 属性保持不动。
+   ========================================================================== */
+@media (max-width: 1024px) {
+  .documents-page {
+    padding: 12px;
+    gap: 8px;
+  }
+
+  .doc-aside {
+    --el-aside-width: 168px;
+    width: 168px;
+    padding: 12px 8px;
+  }
+
+  .search-input {
+    width: 200px;
+  }
+}
+
+/* ==========================================================================
+   ≤768px：侧栏整行堆到表格上方（模板不动，只切 flex 方向）。
+   375 宽下「168 侧栏 + 260 搜索框 + 一排按钮」无论如何都放不下，
+   纵向堆叠比把内容挤成 0 宽 / 横向裁掉按钮更可用。
+   表格列不动，靠 el-table 自带的容器内横滚（body-wrapper overflow-x:auto）兜住。
+   ========================================================================== */
+@media (max-width: 768px) {
+  .documents-page {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 10px;
+    gap: 10px;
+  }
+
+  .doc-aside {
+    --el-aside-width: 100%;
+    width: 100%;
+    padding: 10px;
+  }
+
+  /* 分区 + 文件夹树在手机上很高，折叠成两列紧凑排布 */
+  .aside-title {
+    padding-bottom: 8px;
+  }
+
+  .folder-head {
+    margin-top: 8px;
+    padding-top: 10px;
+  }
+
+  .doc-main {
+    width: 100%;
+    min-width: 0;
+    padding: 12px 10px;
+  }
+
+  .search-input {
+    width: 100%;
+  }
+
+  .filter-select {
+    width: calc(50% - 5px);
+    min-width: 120px;
+  }
+
+  .batch-bar {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  /* 表格：容器横向可滚，窄屏仍能看全所有列（不藏列，不减信息） */
+  .doc-table {
+    width: 100%;
+  }
+
+  /* 分页：手机上优先保住「页码 + 上一页/下一页」这些必点项
+     （每页条数/跳页由全局 index.css 在 ≤768px 统一隐藏），这里只让整行能换行 */
+  .list-footer {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .card-meta {
+    flex-direction: column;
+    gap: 2px;
+  }
 }
 </style>

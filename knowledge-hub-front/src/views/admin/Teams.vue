@@ -311,7 +311,7 @@ onMounted(() => {
         <el-button v-permission="'team:create'" type="primary" :icon="Plus" @click="openCreate">新建团队</el-button>
       </div>
 
-      <el-table v-loading="loading" :data="list" stripe empty-text="暂无团队">
+      <el-table v-loading="loading" :data="list" stripe empty-text="暂无团队" aria-label="团队列表">
         <el-table-column prop="name" label="团队名称" min-width="160" />
         <el-table-column label="团队编码" min-width="140">
           <template #default="{ row }">{{ row.code || '—' }}</template>
@@ -362,7 +362,7 @@ onMounted(() => {
         </div>
       </template>
 
-      <el-table v-loading="membersLoading" :data="members" stripe empty-text="该团队暂无成员">
+      <el-table v-loading="membersLoading" :data="members" stripe empty-text="该团队暂无成员" aria-label="团队成员列表">
         <el-table-column prop="username" label="用户名" min-width="140" />
         <el-table-column label="真实姓名" min-width="140">
           <template #default="{ row }">{{ row.realName || '—' }}</template>
@@ -474,5 +474,21 @@ onMounted(() => {
   padding-left: 80px;
   font-size: 12px;
   color: #909399;
+}
+
+/* ≤768px：工具栏换行，定宽筛选项占满整行（并排会把输入框压到不可用） */
+@media (max-width: 768px) {
+  .toolbar {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .toolbar-item {
+    width: 100% !important;
+  }
+
+  .form-hint {
+    padding-left: 0;
+  }
 }
 </style>

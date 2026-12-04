@@ -1,6 +1,11 @@
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import ElementPlus from 'element-plus'
+// 中文本地化：Element Plus 未传 locale 时回退到内置英文，组件自带文案（分页的
+// "Go to" / "10/page"、日期选择器的月份与星期、弹窗按钮等）会显示英文，与全中文界面割裂。
+// 日期面板的月份 / 星期取自该语言包本身（el.datepicker.month*、el.datepicker.weeks.*），
+// 不依赖 dayjs locale，故无需额外引入 dayjs 语言文件。
+import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import 'element-plus/dist/index.css'
 import * as ElementPlusIconsVue from '@element-plus/icons-vue'
 
@@ -17,7 +22,7 @@ for (const [key, component] of Object.entries(ElementPlusIconsVue)) {
 }
 
 app.use(createPinia())
-app.use(ElementPlus)
+app.use(ElementPlus, { locale: zhCn })
 app.directive('permission', permission)
 
 async function bootstrap(): Promise<void> {

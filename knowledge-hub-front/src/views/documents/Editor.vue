@@ -252,8 +252,9 @@ onBeforeUnmount(() => {
   <div class="editor-page">
     <div class="editor-head">
       <div class="head-main">
-        <el-input v-model="title" class="title-input" maxlength="80" placeholder="请输入文档标题"
-          @input="onTitleInput" />
+        <!-- 标题框只有 placeholder，没有 label：补 aria-label，读屏器才知道这里编辑的是标题 -->
+        <el-input v-model="title" class="title-input" maxlength="80" aria-label="文档标题"
+          placeholder="请输入文档标题" @input="onTitleInput" />
         <div class="meta-line">
           <span>{{ doc?.ownerName || '—' }}</span>
           <span>最近更新：{{ doc ? formatDateTime(doc.updatedAt) : '—' }}</span>
@@ -270,7 +271,7 @@ onBeforeUnmount(() => {
       真实模式：markdown 原文可编辑（工单 35）。
       保存后后端会把 parse_state 置为 success —— 索引管线才会处理这篇文档。
     -->
-    <el-input v-else-if="doc" v-model="contentText" type="textarea" class="content-editor"
+    <el-input v-else-if="doc" v-model="contentText" type="textarea" class="content-editor" aria-label="文档正文（Markdown）"
       :autosize="{ minRows: 16, maxRows: 40 }" resize="vertical"
       placeholder="在此用 Markdown 书写正文，保存后即可提审发布" @input="onContentTextInput" />
   </div>

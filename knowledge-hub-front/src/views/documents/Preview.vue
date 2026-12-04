@@ -316,7 +316,8 @@ onBeforeUnmount(() => {
 <template>
   <div class="preview-page">
     <div class="preview-head">
-      <el-button :icon="ArrowLeft" circle title="返回列表" @click="goBack" />
+      <!-- 圆形返回按钮只有图标：title 只对鼠标有效，读屏器需要 aria-label 才知道这是「返回」 -->
+      <el-button :icon="ArrowLeft" circle title="返回列表" aria-label="返回文档列表" @click="goBack" />
       <div class="head-info">
         <span class="doc-title" :title="doc?.title">{{ doc?.title ?? '加载中…' }}</span>
         <span class="doc-meta">{{ doc?.ownerName || '—' }}</span>
@@ -324,8 +325,10 @@ onBeforeUnmount(() => {
       <el-button v-if="isFile" :icon="Download" @click="onDownload">下载</el-button>
     </div>
 
-    <!-- 状态条：解析状态只在文件文档上成立（在线文档无解析管道） -->
-    <div v-if="doc && isFile" class="status-bar">
+    <!-- 状态条：解析状态只在文件文档上成立（在线文档无解析管道）。
+         role="status"：解析状态是由轮询异步变化的（待解析→解析中→完成/失败），
+         用户不必盯着这一行也能听到变化。 -->
+    <div v-if="doc && isFile" class="status-bar" role="status" aria-live="polite">
       <el-tag v-if="parseMeta" :type="parseMeta.tag" size="small" effect="dark">{{ parseMeta.label }}</el-tag>
       <el-tag v-else size="small" type="info" effect="plain">状态未知</el-tag>
       <span class="status-hint">{{ statusHint }}</span>

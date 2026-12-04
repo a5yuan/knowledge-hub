@@ -61,13 +61,17 @@ function insertImage(): void {
 <template>
   <div class="rich-editor">
     <div v-if="editable" class="rich-toolbar">
-      <button class="rt-btn" title="撤销" :disabled="!editor?.can().undo()" @click="editor?.chain().focus().undo().run()">
-        <el-icon>
+      <!-- 工具栏里只有「撤销 / 重做」是纯图标，其余按钮带字面文本；
+           这两个按钮原来只有 title（鼠标悬停才有），读屏器拿到的是无名按钮 -->
+      <button class="rt-btn" title="撤销" aria-label="撤销" :disabled="!editor?.can().undo()"
+        @click="editor?.chain().focus().undo().run()">
+        <el-icon aria-hidden="true">
           <RefreshLeft />
         </el-icon>
       </button>
-      <button class="rt-btn" title="重做" :disabled="!editor?.can().redo()" @click="editor?.chain().focus().redo().run()">
-        <el-icon>
+      <button class="rt-btn" title="重做" aria-label="重做" :disabled="!editor?.can().redo()"
+        @click="editor?.chain().focus().redo().run()">
+        <el-icon aria-hidden="true">
           <RefreshRight />
         </el-icon>
       </button>

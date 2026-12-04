@@ -87,7 +87,8 @@ const pieOption = computed<EChartsCoreOption>(() => ({
     <el-card shadow="never" class="block">
       <h3 class="block-title">知识点类型分布</h3>
       <div class="pie-wrap">
-        <VChart v-if="typeDist.length" :option="pieOption" />
+        <!-- 图例旁已有「知识点类型分布」标题，但 canvas 内容读屏器不可见，容器要自带名称 -->
+        <VChart v-if="typeDist.length" :option="pieOption" aria-label="知识点类型分布饼图" />
         <el-empty v-else description="暂无数据" :image-size="60" />
       </div>
     </el-card>

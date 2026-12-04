@@ -32,6 +32,9 @@ const RANGE_OPTIONS: { value: Range; label: string }[] = [
   { value: '30d', label: '近30日' },
 ]
 
+/** 图表无障碍名称里的时间范围文案（canvas 图读屏器看不到，名称要说清「哪段时间」） */
+const rangeLabel = computed(() => RANGE_OPTIONS.find((o) => o.value === range.value)?.label ?? '近7日')
+
 type TagType = 'primary' | 'success' | 'warning' | 'danger' | 'info'
 
 /**
@@ -239,7 +242,9 @@ onMounted(() => {
             </el-radio-group>
           </div>
         </template>
-        <VChart v-if="stats" :option="trendOption" />
+        <!-- 图表所在容器已有可见标题「访问趋势」，但 canvas 内部读不到，
+             aria-label 让读屏器把「范围 + 图表类型」一起念出来 -->
+        <VChart v-if="stats" :option="trendOption" :aria-label="`访问趋势折线图（${rangeLabel}）`" />
       </el-card>
 
       <el-card shadow="never" class="chart-card">
@@ -249,7 +254,7 @@ onMounted(() => {
           </div>
         </template>
         <div class="pie-wrap">
-          <VChart v-if="stats" :option="pieOption" />
+          <VChart v-if="stats" :option="pieOption" :aria-label="`文档分类占比环形图，共 ${pieTotal} 篇文档`" />
           <div class="pie-center">
             <div class="pie-total">{{ pieTotal }}</div>
             <div class="pie-sub">文档总数</div>
@@ -266,7 +271,8 @@ onMounted(() => {
             <span>近期操作记录</span>
           </div>
         </template>
-        <el-table :data="ops" stripe>
+        <!-- 表格没有任何可见标题/说明，aria-label 是读屏器唯一能知道「这是什么表」的来源 -->
+        <el-table :data="ops" stripe aria-label="近期操作记录">
           <el-table-column label="操作时间" width="170">
             <template #default="{ row }">{{ formatTime(row.createdAt) }}</template>
           </el-table-column>
@@ -293,9 +299,14 @@ onMounted(() => {
         </template>
         <el-empty v-if="!announcements.length" description="暂无公告" :image-size="60" />
         <ul v-else class="notice-list">
-          <li v-for="item in announcements" :key="item.id" @click="showAnnouncementDetail(item)">
-            <span class="notice-title" :title="item.title">{{ item.title }}</span>
-            <span class="notice-time">{{ formatDate(item.publishTime ?? item.createdAt) }}</span>
+          <!-- 公告点标题开详情：原来整行是 <li @click>，键盘 Tab 不到、也按不动。
+               改成 li 里放 <button>，外观不变但进了 tab 序列，aria-label 说明点了会发生什么。 -->
+          <li v-for="item in announcements" :key="item.id">
+            <button type="button" class="notice-item" :aria-label="`查看公告「${item.title}」`"
+              @click="showAnnouncementDetail(item)">
+              <span class="notice-title" :title="item.title">{{ item.title }}</span>
+              <span class="notice-time">{{ formatDate(item.publishTime ?? item.createdAt) }}</span>
+            </button>
           </li>
         </ul>
       </el-card>
@@ -304,9 +315,11 @@ onMounted(() => {
 </template>
 
 <style scoped>
+/* 统计卡：auto-fit + minmax 自适应列数（宽屏 4 列，768 三列，375 单列），
+   不需要额外媒体查询，卡片再多也不会溢出 */
 .stat-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap: 16px;
 }
 
@@ -401,20 +414,32 @@ onMounted(() => {
 }
 
 .notice-list li {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
   padding: 12px 0;
   border-bottom: 1px solid var(--el-border-color-lighter);
-  cursor: pointer;
 }
 
 .notice-list li:last-child {
   border-bottom: none;
 }
 
-.notice-list li:hover .notice-title {
+/* 行内按钮：清掉浏览器默认按钮外观，保持原有「标题在左、日期在右」的排布 */
+.notice-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: transparent;
+  font-family: inherit;
+  font-size: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.notice-item:hover .notice-title {
   color: var(--el-color-primary);
 }
 
@@ -432,5 +457,45 @@ onMounted(() => {
   flex-shrink: 0;
   font-size: 12px;
   color: var(--el-text-color-secondary);
+}
+
+/* ==========================================================================
+   ≤1024px：图表区与底部区从「2fr 1fr」并排改为单列堆叠。
+   两栏最小可用宽度约 640 + 320，窄桌面放不下会互相挤压并顶出横向滚动条。
+   ========================================================================== */
+@media (max-width: 1024px) {
+  .chart-grid,
+  .bottom-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* 单列后图表高度按比例收，否则一屏全是图 */
+  .chart-card :deep(.el-card__body) {
+    height: 260px;
+  }
+}
+
+/* ==========================================================================
+   ≤768px：手机上只压缩卡片内边距与字号，列数由 auto-fit 自动降到 1 列。
+   操作记录表格列宽合计 >375，交给 el-table 容器内横滚，不删列。
+   ========================================================================== */
+@media (max-width: 768px) {
+  .stat-card :deep(.el-card__body) {
+    padding: 14px;
+  }
+
+  .stat-value {
+    font-size: 22px;
+  }
+
+  .chart-grid,
+  .bottom-grid {
+    gap: 12px;
+    margin-top: 12px;
+  }
+
+  .chart-card :deep(.el-card__body) {
+    height: 220px;
+  }
 }
 </style>

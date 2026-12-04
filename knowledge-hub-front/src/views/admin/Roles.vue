@@ -103,7 +103,7 @@ onMounted(loadList)
         <el-button type="primary" :icon="Plus" @click="openCreate">新建角色</el-button>
       </div>
 
-      <el-table v-loading="loading" :data="list" stripe empty-text="暂无角色">
+      <el-table v-loading="loading" :data="list" stripe empty-text="暂无角色" aria-label="角色列表">
         <el-table-column prop="roleName" label="名称" min-width="140" />
         <el-table-column prop="roleCode" label="角色编码" min-width="180" />
         <el-table-column prop="description" label="描述" min-width="200" show-overflow-tooltip />
@@ -160,5 +160,17 @@ onMounted(loadList)
   margin-top: 16px;
   display: flex;
   justify-content: flex-end;
+}
+
+/* ≤768px：工具栏允许换行，避免按钮组把内容区顶宽 */
+@media (max-width: 768px) {
+  .toolbar {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .table-footer {
+    justify-content: flex-start;
+  }
 }
 </style>

@@ -202,7 +202,7 @@ async function onDelete(id: string): Promise<void> {
         <el-button :icon="OfficeBuilding" @click="load">刷新</el-button>
       </div>
 
-      <el-table v-loading="loading" :data="tree" row-key="id" default-expand-all
+      <el-table v-loading="loading" :data="tree" row-key="id" default-expand-all aria-label="部门树形列表"
         :tree-props="{ children: 'children' }" :indent="20" style="width: 100%">
         <el-table-column prop="name" label="部门名称" min-width="220" />
         <el-table-column prop="code" label="部门编码" width="140">
@@ -306,5 +306,17 @@ async function onDelete(id: string): Promise<void> {
   font-size: 12px;
   color: #909399;
   line-height: 1.6;
+}
+
+/* ≤768px：说明文案与按钮换行，长提示不顶宽 */
+@media (max-width: 768px) {
+  .toolbar {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .toolbar-tip {
+    width: 100%;
+  }
 }
 </style>

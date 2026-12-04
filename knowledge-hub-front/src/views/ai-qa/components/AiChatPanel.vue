@@ -69,6 +69,19 @@ function onKeydown(e: KeyboardEvent | Event): void {
 /** 有可展示的过程内容（流式中或已有条目） */
 const hasProcess = computed(() => props.streaming || props.timeline.length > 0 || props.statusText !== '')
 
+/**
+ * 流式回答的播报文案。
+ *
+ * 为什么不是直接把 aria-live 挂在流式正文容器上：token 是一个个追加上去的，
+ * 逐字播报会把读屏器变成噪音机器，用户既听不清也没法中断。
+ * 这里只播报「阶段变化」：开始生成 / 生成结束 / 出错，正文由用户自己按需阅读。
+ */
+const streamAnnouncement = computed(() => {
+  if (props.streamError) return `回答生成失败：${props.streamError}`
+  if (props.streaming) return '正在生成回答'
+  return ''
+})
+
 /** 最后一条 assistant 消息索引（完成态过程块挂在其气泡顶部，对齐 Codex UI） */
 const lastAiIdx = computed(() => {
   for (let i = props.messages.length - 1; i >= 0; i--) {
@@ -103,11 +116,15 @@ defineExpose({ input })
 
 <template>
   <div class="chat-panel">
+    <!-- 流式阶段播报：只在「开始/结束/失败」时念一句，不逐字念正文
+         （aria-live 直接挂到流式正文上会随每个 token 触发播报，等于噪音） -->
+    <p class="sr-only" aria-live="polite">{{ streamAnnouncement }}</p>
+
     <!-- 头部：会话标题 + 清空对话 -->
     <div class="panel-head">
       <span class="head-title">{{ sessionTitle || 'AI 问答' }}</span>
       <el-button size="small" :disabled="messages.length === 0 && !streaming" @click="emit('clear')">
-        <el-icon class="btn-icon">
+        <el-icon class="btn-icon" aria-hidden="true">
           <Delete />
         </el-icon>
         清空对话
@@ -158,9 +175,11 @@ defineExpose({ input })
         </div>
       </template>
 
-      <!-- 流式进行中：时间线多卡片过程区 + 增量正文 -->
-      <div v-if="streaming" class="row ai-row">
-        <div class="avatar ai-avatar" :class="{ 'streaming-avatar': streaming }">
+      <!-- 流式进行中：时间线多卡片过程区 + 增量正文。
+           aria-busy 告诉读屏器「这块区域还在更新中，先不要逐字读」，
+           配合上面的 sr-only 播报区，用户听到的是「正在生成回答」而不是一堆片段。 -->
+      <div v-if="streaming" class="row ai-row" aria-busy="true">
+        <div class="avatar ai-avatar" :class="{ 'streaming-avatar': streaming }" aria-hidden="true">
           <el-icon>
             <ChatDotRound />
           </el-icon>
@@ -192,8 +211,9 @@ defineExpose({ input })
 
     <!-- 输入区 -->
     <div class="input-bar">
-      <el-input v-model="input" type="textarea" :rows="2" resize="none" placeholder="请输入问题，Shift + Enter 换行"
-        :disabled="streaming" @keydown="onKeydown" />
+      <!-- 输入框同样只有 placeholder：补 aria-label，多行输入框启用时读屏器要能说出用途 -->
+      <el-input v-model="input" type="textarea" :rows="2" resize="none" aria-label="输入问题，Shift + Enter 换行"
+        placeholder="请输入问题，Shift + Enter 换行" :disabled="streaming" @keydown="onKeydown" />
       <el-button v-if="!streaming" type="primary" class="send-btn" :disabled="!input.trim()" @click="send">
         <el-icon>
           <Promotion />

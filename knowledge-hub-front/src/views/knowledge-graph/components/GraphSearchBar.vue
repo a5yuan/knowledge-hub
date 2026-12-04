@@ -25,17 +25,18 @@ const DATE_GAP_TIP = 'Neo4j 节点无时间属性，日期筛选待后端支持'
 <template>
   <div class="search-panel">
     <div class="row">
-      <el-input v-model="keyword" placeholder="搜索实体、文档" clearable class="kw" :prefix-icon="Search"
-        @keyup.enter="emit('search')" />
-      <el-select v-model="type" class="type-sel">
+      <!-- 图谱筛选区只有 placeholder，没有 label：补 aria-label 说明筛什么 -->
+      <el-input v-model="keyword" placeholder="搜索实体、文档" clearable class="kw" aria-label="搜索图谱实体或文档"
+        :prefix-icon="Search" @keyup.enter="emit('search')" />
+      <el-select v-model="type" class="type-sel" aria-label="按节点类型筛选">
         <el-option v-for="o in TYPE_OPTIONS" :key="o.value" :value="o.value" :label="o.label" />
       </el-select>
       <el-tooltip :content="DATE_GAP_TIP" placement="top">
-        <el-date-picker type="date" placeholder="开始日期" disabled class="date" />
+        <el-date-picker type="date" placeholder="开始日期" disabled class="date" aria-label="起始日期（后端暂不支持）" />
       </el-tooltip>
-      <span class="date-sep">→</span>
+      <span class="date-sep" aria-hidden="true">→</span>
       <el-tooltip :content="DATE_GAP_TIP" placement="top">
-        <el-date-picker type="date" placeholder="结束日期" disabled class="date" />
+        <el-date-picker type="date" placeholder="结束日期" disabled class="date" aria-label="结束日期（后端暂不支持）" />
       </el-tooltip>
       <el-button @click="emit('reset')">重 置</el-button>
     </div>
@@ -43,7 +44,7 @@ const DATE_GAP_TIP = 'Neo4j 节点无时间属性，日期筛选待后端支持'
       <el-button type="primary" :loading="searching" @click="emit('search')">检 索</el-button>
       <div class="spacer" />
       <el-button @click="emit('export')">
-        <el-icon class="btn-icon"><Download /></el-icon>
+        <el-icon class="btn-icon" aria-hidden="true"><Download /></el-icon>
         导出图谱
       </el-button>
     </div>

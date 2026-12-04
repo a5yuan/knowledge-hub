@@ -28,7 +28,8 @@ function formatTime(iso: string): string {
   <div class="session-list">
     <div class="panel-head">
       <span class="panel-title">会话列表</span>
-      <el-icon class="panel-icon"><Refresh /></el-icon>
+      <!-- 只是个装饰图标（没有点击行为），从无障碍树里摘掉，免得读屏器念一个不能按的刷新 -->
+      <el-icon class="panel-icon" aria-hidden="true"><Refresh /></el-icon>
     </div>
     <el-button class="create-btn" @click="emit('create')">
       <el-icon><Plus /></el-icon>
@@ -36,8 +37,13 @@ function formatTime(iso: string): string {
     </el-button>
 
     <div v-loading="loading" class="list-body">
+      <!-- 会话项原先是纯 div：键盘 Tab 不到，也没法「选中会话」。
+           里面是块级结构（标题行 + 预览行），用 button 会写出非法嵌套，
+           因此用 role="button" + tabindex 进 tab 序列，并补 Enter/Space 激活。 -->
       <div v-for="s in sessions" :key="s.id" class="session-item" :class="{ active: s.id === activeId }"
-        @click="emit('select', s.id)">
+        role="button" tabindex="0" :aria-label="`切换到会话「${s.title}」`" :aria-current="s.id === activeId"
+        @click="emit('select', s.id)" @keydown.enter="emit('select', s.id)"
+        @keydown.space.prevent="emit('select', s.id)">
         <div class="item-top">
           <span class="item-title">{{ s.title }}</span>
           <span class="item-time">{{ formatTime(s.updatedAt) }}</span>

@@ -98,8 +98,9 @@ async function loadMyStats(): Promise<MyStats> {
   <div class="page profile-page">
     <h2 class="page-title">个人中心</h2>
 
+    <!-- 响应式栅格：≤991px 两栏堆成单栏（el-col 的 xs/sm 断点），桌面仍按 14/10 分栏 -->
     <el-row :gutter="16">
-      <el-col :span="14">
+      <el-col :xs="24" :sm="24" :md="14" :span="14">
         <el-card shadow="never">
           <template #header>基本资料</template>
           <el-form label-width="80px" class="profile-form">
@@ -121,7 +122,7 @@ async function loadMyStats(): Promise<MyStats> {
           </el-form>
         </el-card>
       </el-col>
-      <el-col :span="10">
+      <el-col :xs="24" :sm="24" :md="10" :span="10">
         <el-card shadow="never">
           <template #header>我的上传统计</template>
           <div class="stat-grid">
@@ -201,5 +202,21 @@ async function loadMyStats(): Promise<MyStats> {
 
 .pwd-card {
   margin-top: 16px;
+}
+
+/* 栅格堆叠后，统计项之间的 48px 间距在 375 宽下会把数字挤出卡片 */
+@media (max-width: 768px) {
+  .stat-grid {
+    gap: 24px;
+  }
+
+  .stat-value {
+    font-size: 22px;
+  }
+
+  .profile-form,
+  .pwd-form {
+    max-width: none;
+  }
 }
 </style>

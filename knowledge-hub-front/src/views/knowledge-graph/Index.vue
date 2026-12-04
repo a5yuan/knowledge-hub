@@ -182,18 +182,22 @@ onMounted(async () => {
     </aside>
 
     <!-- 中：搜索区 + 力导图 -->
-    <main v-loading="loading" class="kg-main">
+    <!-- 原来是 <main>：它嵌套在 MainLayout 的 <main> 里，页面上出现两个「主内容」地标，
+         读屏器按地标跳转时会分不清。改成带名字的 <section>（区段地标），语义更准。 -->
+    <section v-loading="loading" class="kg-main" aria-label="图谱画布与图例">
       <GraphSearchBar v-model:keyword="keyword" v-model:type="type" :searching="searching" @search="onSearch"
         @reset="onReset" @export="onExport" />
 
       <div class="canvas-wrap">
         <template v-if="canvasNodes.length">
-          <GraphCanvas ref="chartRef" :nodes="canvasNodes" :edges="canvasEdges" :zoom="zoom" />
-          <div class="zoom-ctl">
-            <el-button size="small" @click="zoomIn">＋</el-button>
-            <el-button size="small" @click="zoomOut">－</el-button>
-            <el-button size="small" title="复位" @click="zoomReset">
-              <el-icon>
+          <GraphCanvas ref="chartRef" :nodes="canvasNodes" :edges="canvasEdges" :zoom="zoom"
+            :aria-label="`知识图谱关系图，${canvasNodes.length} 个节点、${canvasEdges.length} 条关系`" />
+          <!-- 缩放按钮只有「＋/－/图标」：读屏器会把 ＋ 念成「加号」，不解释它是在缩放图谱 -->
+          <div class="zoom-ctl" role="group" aria-label="图谱缩放">
+            <el-button size="small" aria-label="放大图谱" @click="zoomIn">＋</el-button>
+            <el-button size="small" aria-label="缩小图谱" @click="zoomOut">－</el-button>
+            <el-button size="small" title="复位" aria-label="缩放复位" @click="zoomReset">
+              <el-icon aria-hidden="true">
                 <Aim />
               </el-icon>
             </el-button>
@@ -211,7 +215,7 @@ onMounted(async () => {
         <span class="legend-item muted"><span class="line note" />标注（预留）</span>
         <span class="legend-tip">可拖拽节点，滚轮缩放；点击文档节点打开正文</span>
       </div>
-    </main>
+    </section>
 
     <!-- 右：统计区（独立滚动） -->
     <aside class="kg-right">
@@ -338,5 +342,94 @@ onMounted(async () => {
   width: 300px;
   flex-shrink: 0;
   overflow-y: auto;
+}
+
+/* ==========================================================================
+   ≤1024px：三栏（180 nav + 画布 min-width:520 + 300 统计）横排放不下，
+   改为「画布 + 统计」两栏并列不现实，故把统计面板换到下方整行，侧栏收窄。
+   页面高度从「锁 100vh」改为自适应：内容变高后交给主内容区纵向滚动。
+   ========================================================================== */
+@media (max-width: 1024px) {
+  .kg-page {
+    flex-wrap: wrap;
+    height: auto;
+    min-height: calc(100vh - 56px);
+    padding: 10px;
+    gap: 10px;
+  }
+
+  .kg-aside {
+    width: 156px;
+  }
+
+  .kg-main {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  /* 画布父级不再有确定高度，显式给一个高度，否则力导图容器塌成 0 */
+  .canvas-wrap {
+    flex: none;
+    height: 56vh;
+    min-height: 300px;
+  }
+
+  .kg-right {
+    width: 100%;
+    flex-shrink: 1;
+    overflow-y: visible;
+  }
+
+  /* 统计面板横过来排，避免整页被 4 张卡纵向拉太长 */
+  .kg-right :deep(.stats-panel) {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 12px;
+  }
+}
+
+/* ==========================================================================
+   ≤768px：只留画布，左侧 nav 收掉（里面仅一条「全景图谱」，无导航作用），
+   搜索栏的定宽输入控件改自适应宽度。
+   ========================================================================== */
+@media (max-width: 768px) {
+  .kg-page {
+    height: auto;
+    min-height: calc(100vh - 56px - 8px);
+    padding: 8px;
+  }
+
+  .kg-aside {
+    display: none;
+  }
+
+  .kg-main {
+    flex: 1 1 100%;
+    padding: 12px;
+  }
+
+  .canvas-wrap {
+    height: 50vh;
+    min-height: 260px;
+  }
+
+  .kg-main :deep(.kw),
+  .kg-main :deep(.date) {
+    width: 100%;
+  }
+
+  .kg-main :deep(.row) {
+    flex-wrap: wrap;
+  }
+
+  .legend-bar {
+    gap: 10px;
+    font-size: 11px;
+  }
+
+  .legend-tip {
+    margin-left: 0;
+    width: 100%;
+  }
 }
 </style>

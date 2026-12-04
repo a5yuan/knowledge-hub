@@ -198,21 +198,22 @@ onMounted(async () => {
     <el-card shadow="never">
       <!-- 筛选工具栏 -->
       <div class="toolbar">
+        <!-- 筛选控件没有可见 label，只有 placeholder：读屏器需要 aria-label 才知道筛的是什么 -->
         <el-input v-model="query.keyword" placeholder="搜索用户名、姓名" clearable class="toolbar-item keyword-input"
-          @keyup.enter="onSearch">
+          aria-label="搜索用户名、姓名" @keyup.enter="onSearch">
           <template #prefix>
-            <el-icon>
+            <el-icon aria-hidden="true">
               <Search />
             </el-icon>
           </template>
         </el-input>
-        <el-select v-model="query.role" placeholder="角色" clearable class="toolbar-item">
+        <el-select v-model="query.role" placeholder="角色" clearable class="toolbar-item" aria-label="按角色筛选">
           <el-option v-for="opt in ROLE_OPTIONS" :key="opt.value" :label="opt.label" :value="opt.value" />
         </el-select>
-        <el-select v-model="query.departmentId" placeholder="部门" clearable class="toolbar-item">
+        <el-select v-model="query.departmentId" placeholder="部门" clearable class="toolbar-item" aria-label="按部门筛选">
           <el-option v-for="d in departments" :key="d.id" :label="d.name" :value="d.id" />
         </el-select>
-        <el-select v-model="query.status" placeholder="状态" clearable class="toolbar-item">
+        <el-select v-model="query.status" placeholder="状态" clearable class="toolbar-item" aria-label="按状态筛选">
           <el-option v-for="opt in STATUS_OPTIONS" :key="opt.value" :label="opt.label" :value="opt.value" />
         </el-select>
         <el-button type="primary" :icon="Search" @click="onSearch">搜索</el-button>
@@ -220,7 +221,7 @@ onMounted(async () => {
         <el-button type="primary" :icon="Plus" class="create-btn" @click="openCreate">新增用户</el-button>
       </div>
 
-      <el-table v-loading="loading" :data="list" stripe empty-text="未找到匹配的用户">
+      <el-table v-loading="loading" :data="list" stripe empty-text="未找到匹配的用户" aria-label="用户列表">
         <el-table-column prop="username" label="用户名" width="140" />
         <el-table-column prop="displayName" label="姓名" width="140" />
         <el-table-column label="角色" width="110">
@@ -335,5 +336,22 @@ onMounted(async () => {
 
 .full-width {
   width: 100%;
+}
+
+/* ≤768px：筛选控件并排会互相挤压，改为整行换行 + 输入框占满 */
+@media (max-width: 768px) {
+  .toolbar {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .toolbar-item,
+  .keyword-input {
+    width: 100%;
+  }
+
+  .create-btn {
+    margin-left: 0;
+  }
 }
 </style>

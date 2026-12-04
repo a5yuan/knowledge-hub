@@ -393,4 +393,62 @@ onMounted(() => {
   color: #909399;
   font-size: 12px;
 }
+
+/* ==========================================================================
+   ≤1024px：左队列(380 定宽) + 右详情并排至少需要 ~780px，窄屏必溢出。
+   改为上下堆叠，页面高度从锁 100vh 放开，交给主内容区滚动。
+   ========================================================================== */
+@media (max-width: 1024px) {
+  .reviews-page {
+    height: auto;
+    padding: 12px;
+  }
+
+  .reviews-body {
+    flex-direction: column;
+  }
+
+  .queue-panel {
+    width: 100%;
+  }
+
+  .queue-list {
+    max-height: 42vh;
+  }
+
+  .detail-panel {
+    padding: 14px;
+  }
+}
+
+/* ==========================================================================
+   ≤768px：标题与元信息换行，避免长文案把整行顶宽
+   ========================================================================== */
+@media (max-width: 768px) {
+  .reviews-page {
+    padding: 10px;
+  }
+
+  .page-head {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .page-title {
+    font-size: 16px;
+  }
+
+  .detail-meta {
+    flex-wrap: wrap;
+    gap: 6px 12px;
+  }
+
+  .queue-list {
+    max-height: 34vh;
+  }
+
+  .history-item {
+    flex-wrap: wrap;
+  }
+}
 </style>

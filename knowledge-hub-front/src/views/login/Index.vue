@@ -43,18 +43,24 @@ async function handleLogin(): Promise<void> {
   <div class="login-page">
     <div class="login-card">
       <div class="login-head">
-        <el-icon class="login-logo" :size="34"><Collection /></el-icon>
+        <el-icon class="login-logo" :size="34" aria-hidden="true"><Collection /></el-icon>
         <h1 class="login-title">企业智能知识库系统</h1>
         <p class="login-subtitle">知识汇聚 · 智慧共享</p>
       </div>
 
-      <el-form ref="formRef" :model="form" :rules="rules" size="large" @submit.prevent="handleLogin">
+      <!-- 登录表单的 el-form-item 只有 prop、没有 label（设计上靠 placeholder 提示），
+           Element Plus 因此渲染不出 <label for>，输入框在读屏器里是「无名编辑框」。
+           这里补 aria-label；placeholder 只做视觉提示，不能当名字用。 -->
+      <el-form ref="formRef" :model="form" :rules="rules" size="large" aria-label="登录表单"
+        @submit.prevent="handleLogin">
         <el-form-item prop="username">
-          <el-input v-model="form.username" placeholder="用户名" :prefix-icon="User" autocomplete="username" />
+          <el-input v-model="form.username" aria-label="用户名" placeholder="用户名" :prefix-icon="User"
+            autocomplete="username" />
         </el-form-item>
         <el-form-item prop="password">
           <el-input
             v-model="form.password"
+            aria-label="密码"
             type="password"
             placeholder="密码"
             :prefix-icon="Lock"

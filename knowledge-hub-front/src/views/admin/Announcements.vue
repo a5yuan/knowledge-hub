@@ -180,7 +180,8 @@ onMounted(() => {
       </el-button>
     </div>
 
-    <el-table v-loading="loading" :data="list" stripe>
+    <!-- 表格没有 <caption>，aria-label 是读屏器判断「这是什么表」的唯一依据 -->
+    <el-table v-loading="loading" :data="list" stripe aria-label="系统公告列表">
       <el-table-column prop="title" label="标题" min-width="240" show-overflow-tooltip />
       <el-table-column label="状态" width="90">
         <template #default="{ row }">
@@ -282,5 +283,18 @@ onMounted(() => {
   margin-left: 12px;
   font-size: 12px;
   color: var(--el-text-color-secondary);
+}
+
+/* ≤768px：工具栏换行，提示文案另起一行 */
+@media (max-width: 768px) {
+  .toolbar {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .hint {
+    margin-left: 0;
+    width: 100%;
+  }
 }
 </style>

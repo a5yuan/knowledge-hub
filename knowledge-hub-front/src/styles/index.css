@@ -22,6 +22,131 @@ body {
   color: #303133;
   background-color: #f5f7fa;
   -webkit-font-smoothing: antialiased;
+  /* 长英文/URL 不顶破容器（窄屏常见溢出源之一） */
+  overflow-wrap: break-word;
+}
+
+/* ==========================================================================
+   无障碍（a11y）基础件：键盘焦点环 / 跳转链接 / 读屏专用文本
+   --------------------------------------------------------------------------
+   为什么全局补焦点环：Element Plus 在 .el-menu-item、.el-tree-node__content、
+   .el-dropdown-menu__item 等内部节点上写了 outline:none（自定义按钮也常顺手清掉），
+   键盘用户 Tab 过去看不出焦点在哪，等于无法操作。这里统一补回来。
+
+   为什么用 :focus-visible 而不是 :focus：鼠标点击也会让元素 :focus，用 :focus
+   加描边的话「点一下就闪一圈」，属于视觉噪音；:focus-visible 由浏览器判断
+   「这次聚焦是否需要指示」（键盘导航、脚本主动聚焦需要时命中），鼠标点击不命中，
+   点击体验零变化。
+   ========================================================================== */
+:focus-visible {
+  outline: 2px solid var(--el-color-primary);
+  /* 描边画在元素外侧 2px，不遮挡文字与图标（表格行、按钮内文字都不会被切边） */
+  outline-offset: 2px;
+}
+
+/* Element Plus 内部清过 outline 的节点：把焦点环补回来（同样只对键盘生效）
+   --------------------------------------------------------------------------
+   为什么这里必须 !important：Element Plus 的 dist 样式里有
+   `.el-menu-item:hover, .el-menu-item:focus { outline: none }`，
+   选择器权重（0,2,0）与 `.el-menu-item:focus-visible` 相同，且它排在后面，
+   光靠同一份样式表里的顺序会被它盖掉 —— 实测键盘 Tab 到顶部菜单时 outline 仍是 none。
+   这条只是把浏览器/组件库的「无焦点」默认改回「有焦点」，不涉及配色体系，
+   用 !important 断掉这场权重拉锯比逐个组件拼特异度更不容易漏。 */
+.el-menu-item:focus-visible,
+.el-sub-menu__title:focus-visible,
+.el-tree-node__content:focus-visible,
+.el-dropdown-menu__item:focus-visible,
+.el-select-dropdown__item:focus-visible,
+.el-tabs__item:focus-visible,
+.el-radio-button__original-radio:focus-visible + .el-radio-button__inner,
+.el-checkbox__input.is-focus .el-checkbox__inner {
+  outline: 3px solid var(--el-color-primary) !important;
+  /* 菜单项/树节点是紧密排列的列表行，外扩会压到相邻行，改为内描边 */
+  outline-offset: -3px !important;
+  /* 3px 环在「浅灰底 + 深灰字」的菜单条上仍偏细，再叠一层浅主色底，
+     保证在缩略图/低亮度下也能一眼看出焦点落在了哪一项 */
+  background-color: var(--el-color-primary-light-9) !important;
+}
+
+/* ==========================================================================
+   跳转链接（skip link）：页面第一个 Tab 可聚焦的元素，直达主内容
+   --------------------------------------------------------------------------
+   为什么不用 display:none / visibility:hidden：那样元素不可聚焦，键盘用户
+   永远拿不到它。这里用 transform 把它挪出视口 —— 仍在 tab 序列里，
+   一旦聚焦就滑回左上角可见位置。
+   z-index 3000：要盖住 el-header（z-index 常规流）和 el-drawer/el-overlay（2000+），
+   否则滑回来的链接会被页头或遮罩吃掉，看起来像「没生效」。
+   ========================================================================== */
+.skip-link {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 3000;
+  display: inline-flex;
+  align-items: center;
+  height: 36px;
+  padding: 0 16px;
+  border-radius: 6px;
+  background: var(--el-color-primary);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: none;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 20%);
+  /* 默认挪到视口上方（-200% 自身高度），聚焦时归位 */
+  transform: translateY(-200%);
+  transition: transform 0.15s ease;
+}
+
+.skip-link:focus-visible {
+  transform: translateY(0);
+  /* 蓝底上再画蓝色焦点环等于没有，改成白色描边保证可见 */
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
+/* ==========================================================================
+   读屏专用文本：视觉上不占位，但会被读屏器朗读
+   --------------------------------------------------------------------------
+   用途：给纯图标控件补文字说明、给 aria-live 区域提供播报内容。
+   用 clip 裁切而不是 display:none —— 后者会把内容从无障碍树里摘掉，读屏器读不到。
+   ========================================================================== */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* 系统开启「减少动态效果」时不播放 skip link 的滑入动画 */
+@media (prefers-reduced-motion: reduce) {
+  .skip-link {
+    transition: none;
+  }
+}
+
+/* ==========================================================================
+   响应式断点约定（全仓统一，勿自造第三档）
+   --------------------------------------------------------------------------
+   ≤768px   手机：单栏堆叠，侧栏/菜单转抽屉或整行，工具栏换行，表格容器内横滚
+   ≤1024px  平板/窄桌面：三栏变两栏，侧栏收窄，顶部菜单横向滚动
+   >1024px  桌面：完整布局（此区间不加任何媒体查询，保证桌面态零回归）
+
+   写法约定：
+   1) 一律用 max-width 单向覆盖（自上而下递减），避免 min/max 交叠互相打架；
+   2) 每组媒体查询前面写一句「为什么这么断」，后续维护不用猜；
+   3) 优先改布局本身（flex/grid 换向、列宽自适应），最后才考虑 overflow 裁剪。
+   CSS 变量不能用在媒体查询里，所以这里只做文档化，查询里写字面量。
+   ========================================================================== */
+:root {
+  --kh-bp-mobile: 768px; /* 手机断点（文档用途） */
+  --kh-bp-tablet: 1024px; /* 平板断点（文档用途） */
 }
 
 /* Element Plus 主题定制：主色对齐原型（蓝色 #1a66ff） */
@@ -44,4 +169,79 @@ body {
   margin: 0 0 16px;
   font-size: 18px;
   font-weight: 600;
+}
+
+/* --------------------------------------------------------------------------
+   媒体资源兜底：图片/视频/画布/内嵌框架不撑破父容器
+   （el-table 内部 table 显式排除：Element Plus 自己用「容器内横滚」对齐表头表体，
+   全局给它 max-width 会把列宽压扁、表头表体错位）
+   -------------------------------------------------------------------------- */
+img,
+video,
+canvas,
+svg,
+iframe {
+  max-width: 100%;
+}
+
+table:not(.el-table__header):not(.el-table__body) {
+  max-width: 100%;
+}
+
+/* --------------------------------------------------------------------------
+   ≤1024px 平板/窄桌面：表格容器横滚要有「可见的手感」
+   Element Plus 给表格滚动容器加了 el-scrollbar__wrap--hidden-default（隐藏原生
+   滚动条），宽屏列都放得下时没问题；窄屏列放不下时用户完全看不出右边还有列。
+   这里恢复一条细横滚条——滚动能力本来就是 el-table 的容器内横滚，不裁内容。
+   -------------------------------------------------------------------------- */
+@media (max-width: 1024px) {
+  .el-table .el-scrollbar__wrap--hidden-default {
+    scrollbar-width: thin;
+  }
+
+  .el-table .el-scrollbar__wrap--hidden-default::-webkit-scrollbar {
+    display: block;
+    height: 8px;
+  }
+
+  .el-table .el-scrollbar__wrap--hidden-default::-webkit-scrollbar-thumb {
+    background: #c0c4cc;
+    border-radius: 4px;
+  }
+
+  .el-table .el-scrollbar__wrap--hidden-default::-webkit-scrollbar-track {
+    background: #f5f7fa;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   ≤768px 手机：通用间距收一档，弹窗类浮层不超出视口
+   -------------------------------------------------------------------------- */
+@media (max-width: 768px) {
+  /* 内容区留白从 16 收到 12，把宽度让给卡片/表格 */
+  .page {
+    padding: 12px;
+  }
+
+  .page-title {
+    margin-bottom: 12px;
+    font-size: 16px;
+  }
+
+  /* 弹窗/确认框宽度写死在组件 props 上（440/520…），窄屏会超出视口；
+     这里用 CSS 变量 + !important 压回可视宽度，保证按钮点得到 */
+  .el-dialog {
+    --el-dialog-width: calc(100vw - 32px) !important;
+  }
+
+  .el-message-box {
+    max-width: calc(100vw - 32px);
+  }
+
+  /* 分页器：手机只保留必点的「页码 + 上一页/下一页」，
+     每页条数与跳页输入在触屏上体验差且会把整行顶出容器 */
+  .el-pagination .el-pagination__sizes,
+  .el-pagination .el-pagination__jump {
+    display: none;
+  }
 }

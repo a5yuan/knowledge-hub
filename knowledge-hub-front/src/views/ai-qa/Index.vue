@@ -30,6 +30,12 @@ const navItems = [
 
 const navActive = ref<NavView>('history')
 
+/**
+ * ≤768px 的会话列表抽屉开关（窄屏把中栏会话列表收进抽屉，只留对话区）。
+ * 断点判断交给 CSS，JS 只持有抽屉状态；选会话/新建对话后自动关闭。
+ */
+const sessionDrawer = ref(false)
+
 // —— 会话列表 ——
 const sessions = ref<AiSessionView[]>([])
 const sessionsLoading = ref(false)
@@ -55,6 +61,7 @@ const messages = ref<AiMessageView[]>([])
 
 async function onSelectSession(id: string): Promise<void> {
   if (streaming.value) return
+  sessionDrawer.value = false
   activeSessionId.value = id
   navActive.value = 'history'
   try {
@@ -71,6 +78,7 @@ async function onSelectSession(id: string): Promise<void> {
 
 function onCreate(): void {
   if (streaming.value) return
+  sessionDrawer.value = false
   activeSessionId.value = null
   messages.value = []
   suggestions.value = []
@@ -320,6 +328,26 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="aiqa-page">
+    <!-- 窄屏顶栏：≤1024px 用横向按钮条替代左栏 nav（三栏→两栏），
+         ≤768px 再多一个「会话」按钮把中栏装进抽屉（两栏→单栏）。
+         桌面态整条 display:none，不影响原三栏布局。 -->
+    <div class="aiqa-topbar">
+      <el-button class="topbar-btn topbar-sessions" size="small" :icon="ChatDotRound"
+        @click="sessionDrawer = true">
+        会话
+      </el-button>
+      <div class="topbar-nav">
+        <button v-for="item in navItems" :key="item.key" type="button" class="topbar-nav-item"
+          :class="{ active: navActive === item.key }" :disabled="'disabled' in item ? item.disabled : false"
+          @click="item.key !== 'records' && (navActive = item.key)">
+          <el-icon>
+            <component :is="item.icon" />
+          </el-icon>
+          <span>{{ item.label }}</span>
+        </button>
+      </div>
+    </div>
+
     <!-- 左：AI问答 nav -->
     <aside class="aiqa-nav">
       <div class="nav-label">AI问答</div>
@@ -370,9 +398,11 @@ onBeforeUnmount(() => {
             <span class="head-title">模型配置</span>
           </div>
           <div class="model-form">
+            <!-- 这里的「标签」是普通 div，不是 el-form-item，没有 for/aria-labelledby 可依，
+                 控件必须自己带 aria-label，否则读屏器只会念「组合框 / 滑块 / 开关」 -->
             <div class="form-item">
               <div class="form-label">对话模型</div>
-              <el-select v-model="modelConfig.model" class="full">
+              <el-select v-model="modelConfig.model" class="full" aria-label="选择对话模型">
                 <el-option value="qwen-plus" label="qwen-plus（均衡）" />
                 <el-option value="qwen-max" label="qwen-max（能力最强）" />
                 <el-option value="qwen-turbo" label="qwen-turbo（最快）" />
@@ -380,11 +410,13 @@ onBeforeUnmount(() => {
             </div>
             <div class="form-item">
               <div class="form-label">随机性 temperature：{{ modelConfig.temperature.toFixed(1) }}</div>
-              <el-slider v-model="modelConfig.temperature" :min="0" :max="1" :step="0.1" />
+              <el-slider v-model="modelConfig.temperature" :min="0" :max="1" :step="0.1"
+                aria-label="回答随机性 temperature" />
             </div>
             <div class="form-item">
               <div class="form-label">深度思考（thinking）</div>
-              <el-switch v-model="modelConfig.enableThinking" active-text="开启后模型逐字输出思考过程" />
+              <el-switch v-model="modelConfig.enableThinking" aria-label="深度思考开关"
+                active-text="开启后模型逐字输出思考过程" />
             </div>
             <el-button type="primary" @click="saveModelConfig">保存配置</el-button>
             <p class="form-tip">配置保存在本机浏览器，随每次提问请求携带；多轮上下文窗口固定最近 10 轮。</p>
@@ -392,6 +424,13 @@ onBeforeUnmount(() => {
         </div>
       </template>
     </section>
+
+    <!-- ≤768px 会话列表抽屉：抽屉内容 v-if 惰性渲染，桌面态完全不产生额外 DOM -->
+    <el-drawer v-model="sessionDrawer" direction="ltr" size="min(84%, 320px)" title="会话列表"
+      class="aiqa-drawer">
+      <AiSessionList v-if="sessionDrawer" :sessions="sessions" :active-id="activeSessionId"
+        :loading="sessionsLoading" @select="onSelectSession" @create="onCreate" />
+    </el-drawer>
   </div>
 </template>
 
@@ -512,5 +551,141 @@ onBeforeUnmount(() => {
   font-size: 12px;
   color: #909399;
   margin-top: 12px;
+}
+
+/* 窄屏顶栏：桌面态整体不渲染（display:none），只在 ≤1024px 参与布局 */
+.aiqa-topbar {
+  display: none;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.topbar-btn {
+  flex-shrink: 0;
+}
+
+.topbar-sessions {
+  display: none;
+}
+
+.topbar-nav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.topbar-nav::-webkit-scrollbar {
+  display: none;
+}
+
+.topbar-nav-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  padding: 7px 12px;
+  border: 1px solid #e4e7ed;
+  border-radius: 999px;
+  background: #fff;
+  font-size: 13px;
+  color: #303133;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.topbar-nav-item.active {
+  border-color: var(--el-color-primary-light-5);
+  background: var(--el-color-primary-light-9);
+  color: var(--el-color-primary);
+}
+
+.topbar-nav-item:disabled {
+  color: #c0c4cc;
+  cursor: not-allowed;
+}
+
+/* 抽屉里的会话列表撑满抽屉高度（组件本身是 height:100% 的 flex 列） */
+.aiqa-drawer :deep(.el-drawer__body) {
+  padding-top: 8px;
+}
+
+/* ==========================================================================
+   ≤1024px：三栏 → 两栏。
+   原布局是 180(nav) + 300(sessions) + chat(min-width:520)，合计 >1000px，
+   窄桌面直接溢出。这里把左栏 nav 提到顶部横条（不占列宽），剩 sessions + chat 两栏。
+   用 grid 而不是改 DOM 顺序：桌面 >1024px 仍是原 flex 三栏，零回归。
+   ========================================================================== */
+@media (max-width: 1024px) {
+  .aiqa-page {
+    display: grid;
+    grid-template-columns: 240px minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas:
+      'bar bar'
+      'sessions chat';
+    gap: 10px;
+    padding: 8px 10px 12px;
+  }
+
+  .aiqa-topbar {
+    display: flex;
+    grid-area: bar;
+  }
+
+  /* 左栏 nav 已由顶部横条替代 */
+  .aiqa-nav {
+    display: none;
+  }
+
+  .aiqa-sessions {
+    grid-area: sessions;
+    width: auto;
+    min-width: 0;
+  }
+
+  .aiqa-chat {
+    grid-area: chat;
+    min-width: 0;
+    padding: 12px;
+  }
+}
+
+/* ==========================================================================
+   ≤768px：两栏 → 单栏堆叠。
+   会话列表移到抽屉（顶部「会话」按钮），对话区吃满整宽；
+   手机上没有并排空间，硬挤只会把对话区压到 0 宽。
+   ========================================================================== */
+@media (max-width: 768px) {
+  .aiqa-page {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas:
+      'bar'
+      'chat';
+    padding: 8px;
+    height: calc(100vh - 56px - 8px);
+  }
+
+  .topbar-sessions {
+    display: inline-flex;
+  }
+
+  .aiqa-sessions {
+    display: none;
+  }
+
+  .aiqa-chat {
+    padding: 10px;
+  }
+
+  /* 模型配置表单在手机上不再限宽，避免右侧空白 */
+  .model-form {
+    padding: 12px 0;
+    max-width: none;
+  }
 }
 </style>

@@ -164,10 +164,11 @@ onMounted(async () => {
     <!-- 大搜索框 + 高级搜索 -->
     <div class="search-hero">
       <div class="search-bar">
-        <el-input v-model="keyword" size="large" class="search-input" placeholder="搜索文档标题、摘要、标签…" clearable
-          @keyup.enter="onSearchClick">
+        <!-- 搜索框只有 placeholder 没有 label：补 aria-label，读屏器才知道这是「搜索文档」 -->
+        <el-input v-model="keyword" size="large" class="search-input" aria-label="搜索文档标题、摘要、标签"
+          placeholder="搜索文档标题、摘要、标签…" clearable @keyup.enter="onSearchClick">
           <template #prefix>
-            <el-icon>
+            <el-icon aria-hidden="true">
               <Search />
             </el-icon>
           </template>
@@ -183,15 +184,19 @@ onMounted(async () => {
              文件类型与日期范围后端仍未支持，保持禁用并标注，避免无声空转 -->
         <el-alert v-if="realMode" title="文件类型与日期范围后端暂不支持；文档分类已可筛选" type="info" :closable="false"
           class="filter-hint" show-icon />
-        <el-select v-model="fileType" placeholder="文件类型" clearable class="filter-item" :disabled="realMode">
+        <!-- 高级筛选控件同样只有 placeholder：逐个补 aria-label（带「搜索」前缀，和列表页筛选项区分开） -->
+        <el-select v-model="fileType" placeholder="文件类型" clearable class="filter-item" :disabled="realMode"
+          aria-label="按文件类型筛选">
           <el-option v-for="opt in FILE_TYPE_OPTIONS" :key="opt.value" :label="opt.label" :value="opt.value" />
         </el-select>
         <el-date-picker v-model="dateRange" type="daterange" value-format="YYYY-MM-DD" range-separator="至"
-          start-placeholder="更新起始" end-placeholder="更新截止" class="filter-item" :disabled="realMode" />
-        <el-select v-model="categoryId" placeholder="文档分类" clearable class="filter-item">
+          start-placeholder="更新起始" end-placeholder="更新截止" class="filter-item" :disabled="realMode"
+          aria-label="按更新时间范围筛选" />
+        <el-select v-model="categoryId" placeholder="文档分类" clearable class="filter-item" aria-label="按文档分类筛选">
           <el-option v-for="c in categories" :key="c.id" :label="c.name" :value="c.id" />
         </el-select>
-        <el-select v-model="visibility" placeholder="权限范围" clearable class="filter-item" :disabled="realMode">
+        <el-select v-model="visibility" placeholder="权限范围" clearable class="filter-item" :disabled="realMode"
+          aria-label="按权限范围筛选">
           <el-option v-for="opt in VISIBILITY_OPTIONS" :key="opt.value" :label="opt.label" :value="opt.value" />
         </el-select>
         <el-button type="primary" :icon="Search" @click="onFilterSearch">筛选</el-button>
@@ -220,17 +225,19 @@ onMounted(async () => {
     </div>
     <template v-else>
       <div class="result-head">
-        <span class="result-total">
+        <!-- 结果条数是异步刷新的：role="status"（隐含 aria-live=polite）让「共 N 条」变化时被播报，
+             而不是等用户自己一路 Tab 过去找 -->
+        <span class="result-total" role="status" aria-live="polite">
           共 <b>{{ total }}</b> 条与“<span class="q-text">{{ executedQuery }}</span>”相关的结果
         </span>
-        <el-radio-group v-model="viewMode" size="small">
-          <el-radio-button value="list">
-            <el-icon>
+        <el-radio-group v-model="viewMode" size="small" aria-label="切换搜索结果视图">
+          <el-radio-button value="list" aria-label="列表视图">
+            <el-icon aria-hidden="true">
               <List />
             </el-icon>
           </el-radio-button>
-          <el-radio-button value="card">
-            <el-icon>
+          <el-radio-button value="card" aria-label="卡片视图">
+            <el-icon aria-hidden="true">
               <Grid />
             </el-icon>
           </el-radio-button>
@@ -240,7 +247,12 @@ onMounted(async () => {
       <div v-loading="loading">
         <!-- 列表视图 -->
         <div v-if="viewMode === 'list'" class="result-list">
-          <div v-for="item in list" :key="item.id" class="result-item" @click="openDoc(item)">
+          <!-- 结果行点一下打开文档，但原来是纯 div（键盘根本到不了）。
+               这里不改成 <button>：里面是块级结构，button 只允许行内内容，硬套会把 HTML 写坏；
+               用 role="link"（它确实是「跳到某个文档」）+ tabindex 进 tab 序列，并补 Enter/Space 键处理。 -->
+          <div v-for="item in list" :key="item.id" class="result-item" role="link" tabindex="0"
+            :aria-label="`打开文档「${item.title}」`" @click="openDoc(item)" @keydown.enter="openDoc(item)"
+            @keydown.space.prevent="openDoc(item)">
             <div class="item-title">
               <span class="file-badge" :class="{ online: item.fileType === undefined && !realMode }">
                 {{ fileTypeText(item) }}
@@ -270,7 +282,9 @@ onMounted(async () => {
 
         <!-- 卡片视图 -->
         <div v-else class="card-grid">
-          <div v-for="item in list" :key="item.id" class="result-card" @click="openDoc(item)">
+          <div v-for="item in list" :key="item.id" class="result-card" role="link" tabindex="0"
+            :aria-label="`打开文档「${item.title}」`" @click="openDoc(item)" @keydown.enter="openDoc(item)"
+            @keydown.space.prevent="openDoc(item)">
             <div class="item-title">
               <span class="file-badge" :class="{ online: item.fileType === undefined && !realMode }">
                 {{ fileTypeText(item) }}
@@ -305,6 +319,30 @@ onMounted(async () => {
 .search-page {
   max-width: 960px;
   margin: 0 auto;
+}
+
+/* ==========================================================================
+   ≤768px：搜索框与检索按钮改为上下排列，筛选项占满整行。
+   横排时 el-input(flex:1) 会被固定按钮挤到不足 120px，手机上无法输入完整关键词。
+   ========================================================================== */
+@media (max-width: 768px) {
+  .search-hero {
+    padding: 14px;
+  }
+
+  .search-bar {
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .filter-item {
+    width: 100%;
+  }
+
+  .result-item,
+  .result-card {
+    padding: 14px 16px;
+  }
 }
 
 .search-hero {
