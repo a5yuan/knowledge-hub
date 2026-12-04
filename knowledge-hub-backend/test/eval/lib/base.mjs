@@ -187,9 +187,16 @@ export function summarizeTurn(events, wallMs) {
      * 预算是否触顶。
      * ⚠️ 这是**间接**判定：SSE 只下发成功执行的工具事件，被拒绝的 ToolMessage 不进事件流，
      * 所以「模型尝试了 5 次、第 5 次被拒」在客户端看来就是 tool_calls = 4。
-     * 真要观察拒绝，需要 Langfuse 或 22 号工单的 tool_denial 落到 SSE（尚未实现）。
+     * 直接证据看下面的 `tool_denials`（后端自 2026-12-04 起下发 `data-tool-denial`）。
      */
     budget_exhausted: toolCalls >= TOOL_BUDGET_LIMITS.total,
+    /**
+     * 门控/预算拒绝载荷（`data-tool-denial`，G3 4.4.3）。
+     * 每条含 `{tool, available:false, reason, budget_remaining, remediation, step}`，
+     * `reason` 三态：intent_gate / budget_total / budget_per_tool。
+     * 这是「拦截分支是否被走到」的**直接**证据，不再靠「触顶 4 次后停止调用」推断。
+     */
+    tool_denials: pick('data-tool-denial').map((e) => e.data ?? {}),
     answer,
     answer_len: answer.length,
     empty_answer:

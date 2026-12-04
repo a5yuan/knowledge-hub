@@ -61,6 +61,12 @@ export type AiStreamEvent =
   | 'data-retrieve'
   | 'data-web-search'
   | 'data-graph'
+  /**
+   * 工具门控/预算拒绝的结构化载荷（G3 4.4.3）。
+   * 含 `{tool, available:false, reason, budget_remaining, remediation, step}`；
+   * 拒绝的 ToolMessage 本就不进事件流，这条帧是「拦截真的发生了」的唯一直接证据。
+   */
+  | 'data-tool-denial'
   /** 生成式 UI：surface 骨架（与 data-* 双写期并存，前端优先读 surface、回退旧分支） */
   | 'data-surface'
   | 'reasoning-start'
@@ -678,6 +684,17 @@ export class AiAgentService {
             // 工单 22：拒绝原因结构化 —— 区分「本轮不该用」（intent_gate）与
             // 「这次用完了」（budget_total / budget_per_tool），两者对模型的启示不同
             const denial = buildToolDenial(name, intentToolNames, budget);
+            /**
+             * G3 4.4.3：把拒绝**下发到事件流**。
+             *
+             * 24R §六 与 s11 的记录一直写着「能观测到的只有成功执行的工具，拒绝只存在于
+             * Langfuse 的 ToolMessage 里，所以『第 5 次被拦』只能间接推断」。结果是「预算拦截」
+             * 这条能力**从未被真正验证过**（三次跑出三种结果）。
+             * 现在拒绝载荷（reason / budget_remaining / remediation）直接进 SSE，
+             * 评测可以断言「真的拒绝了什么、还剩多少」。
+             * 前端 `src/api/ai.ts` 的 switch 有 default 分支，未知事件类型直接忽略（已核）。
+             */
+            this.emit(res, 'data-tool-denial', { ...denial, step });
             messages.push(
               new ToolMessage({
                 tool_call_id: tc.id ?? `call_${name}`,

@@ -12,9 +12,23 @@
  * 把三种情况混成一句「意图门控或预算」，三种启发一条都传达不到。
  */
 
-/** 单轮预算上限（11/12 号工单口径：总 4 次，rewrite / web / graph 各 1 次） */
+/**
+ * 单轮预算上限（11/12 号工单口径：总 4 次，rewrite / web / graph 各 1 次）。
+ *
+ * `TOOL_BUDGET_TOTAL` 是**只给验证用**的覆盖口（G3 4.4.3）：
+ * 「预算耗尽 → 工具被拒」这条分支在正常流量下几乎走不到（24R 记了三次跑出三种结果），
+ * 要证明门控真的生效，必须能把上限压到 0/1 强制触顶。压在 0 时任何工具调用都会被拒。
+ * 不配置时取值与硬编码常量完全一致（4），生产行为不变。
+ */
+const BUDGET_TOTAL_DEFAULT = 4;
+const budgetTotalEnv = Number(process.env.TOOL_BUDGET_TOTAL);
+const budgetTotal =
+  Number.isFinite(budgetTotalEnv) && budgetTotalEnv >= 0
+    ? budgetTotalEnv
+    : BUDGET_TOTAL_DEFAULT;
+
 export const TOOL_BUDGET_LIMITS = {
-  total: 4,
+  total: budgetTotal,
   rewrite: 1,
   web: 1,
   graph: 1,

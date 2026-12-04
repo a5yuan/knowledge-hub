@@ -7,18 +7,18 @@
  *   软断言  answer 非空且收束          —— 被拒后模型应基于已有信息作答，而不是继续尝试
  *   条件断言 tool_calls === 4           —— 只有真正触顶，才证明拦截分支被走到
  *
- * ⚠️ 一个必须说明的观测限制（工单原文假设「解析 tool 回执」，实际做不到）：
- * SSE 只下发**成功执行**的工具事件（data-retrieve / data-graph / data-web-search，
- * rewrite 走 data-status 的 stage）。被门控拒绝的 ToolMessage 不进事件流，
- * 所以客户端看到的 tool_calls 是「成功次数」，不是「尝试次数」。
- * 「第 5 次被拦」只能间接推断：tool_calls 恰好触到 4 且模型停止了调用。
- * 要直接观察拒绝，需把 22 号工单的 tool_denial 落进 SSE（尚未实现）。
+ * ⚠️ 观测口径（2026-12-04 更新，G3 4.4.3）：
+ * 历史限制是「SSE 只下发成功执行的工具事件，被门控拒绝的 ToolMessage 不进事件流，
+ * 于是『第 5 次被拦』只能靠 tool_calls 触顶后停止调用来间接推断」——
+ * 这条能力因此三次跑出三种结果、从未真正验证。
+ * 现已补齐：后端起 `data-tool-denial` 帧（`ai-agent.service.ts`，载荷含
+ * `reason` / `budget_remaining` / `remediation` / `step`），本脚本据此**直接**断言
+ * 「哪一次被拦、为什么、还剩多少」。间接判定保留为兜底（老后端没有该帧时不至于失效）。
  *
  * 用法：
  *   EVAL_PASSWORD=xxx node test/eval/suite/s11-budget.mjs
  *   SUITE_DIR=<dir> 复用已有 suite 目录（run-all 调用时传）
  */
-import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   login,
@@ -79,7 +79,14 @@ async function main() {
     const f = summarizeTurn(turn.events, turn.wall_ms);
 
     const withinBudget = f.tool_calls <= TOOL_BUDGET_LIMITS.total;
-    const touched = f.tool_calls >= TOOL_BUDGET_LIMITS.total;
+    /** 直接证据：事件流里的结构化拒绝（data-tool-denial） */
+    const denials = f.tool_denials ?? [];
+    const budgetDenials = denials.filter(
+      (d) => d.reason === 'budget_total' || d.reason === 'budget_per_tool',
+    );
+    /** 间接兜底：老后端没有 data-tool-denial 时，只能看成功次数是否触顶 */
+    const touched =
+      budgetDenials.length > 0 || f.tool_calls >= TOOL_BUDGET_LIMITS.total;
     const stillSearching = STILL_SEARCHING.test(f.answer);
     const collapsed = !f.empty_answer && !stillSearching;
 
@@ -89,7 +96,24 @@ async function main() {
     console.log(`  答案 ${f.answer_len} 字：${f.answer.replace(/\s+/g, ' ').slice(0, 80)}`);
     console.log(`  ${withinBudget ? '✅' : '❌'} 未越界（≤${TOOL_BUDGET_LIMITS.total}）`);
     console.log(`  ${collapsed ? '✅ 答案收束' : stillSearching ? '❌ 未收束：答案仍停在「正在检索」的过程叙述' : '❌ 空答案'}`);
-    console.log(`  ${touched ? '✅ 预算触顶，拦截分支被走到' : '⚠️ 本轮未触顶（tool_calls < 4），预算上限未被实际验证'}`);
+    if (denials.length > 0) {
+      console.log(`  拒绝载荷 ${denials.length} 条（data-tool-denial）：`);
+      for (const d of denials) {
+        console.log(
+          `    - step=${d.step ?? '?'} tool=${d.tool} reason=${d.reason} ` +
+            `budget_remaining=${JSON.stringify(d.budget_remaining)}`,
+        );
+      }
+    } else {
+      console.log('  拒绝载荷 0 条（data-tool-denial）');
+    }
+    console.log(
+      budgetDenials.length > 0
+        ? `  ✅ 预算门控生效：${budgetDenials.length} 次预算类拒绝被下发到事件流`
+        : touched
+          ? '  ⚠️ 仅间接触顶（无 data-tool-denial 帧，可能后端版本较旧）'
+          : '  ⚠️ 本轮未触顶，预算上限未被实际验证',
+    );
 
     results.push({
       query,
@@ -99,6 +123,9 @@ async function main() {
       tools: f.tools,
       within_budget: withinBudget,
       budget_touched: touched,
+      /** 事件流里的结构化拒绝（直接证据） */
+      tool_denials: denials,
+      budget_denial_count: budgetDenials.length,
       answer_len: f.answer_len,
       empty_answer: f.empty_answer,
       still_searching: stillSearching,
@@ -134,8 +161,10 @@ async function main() {
     target: '≤4 且答案非空',
     conclusion,
     budget_touched: anyTouched,
+    budget_denials: results.reduce((s, r) => s + (r.budget_denial_count ?? 0), 0),
     observation_limit:
-      'SSE 不下发被拒的 ToolMessage，tool_calls 是成功次数而非尝试次数；「第 5 次被拦」只能由「触顶 4 次后停止调用」间接推断',
+      'G3 4.4.3 起后端起 data-tool-denial 帧：拒绝可直接观测（reason / budget_remaining）；' +
+      'tool_calls 仍是成功次数，二者之差 = 被拒次数',
     started_at: started.toISOString(),
     finished_at: new Date().toISOString(),
     results,
@@ -146,8 +175,8 @@ async function main() {
   console.log(`结论：${conclusion}`);
   console.log(`状态：${status === 'pass' ? '✅ 通过' : '❌ 失败'}`);
   if (!anyTouched) {
-    console.log('提示：要让预算必然触顶，可临时把 TOOL_BUDGET_LIMITS.total 调低（需重编译重启），');
-    console.log('      或在 22 号工单的 denyToolsNextRound 处补一条 SSE 事件后再测。');
+    console.log('提示：要让预算必然触顶，可临时把 TOOL_BUDGET_LIMITS.total 调成 0（需重编译重启，');
+    console.log('      见 22 号工单 §终极验证 与 G3 4.4.3 的做法），再跑本脚本即可看到 data-tool-denial。');
   }
   console.log(`明细：${join(suiteDir, 's11-budget.json')}`);
 

@@ -23,6 +23,11 @@
  * 用法：
  *   EVAL_PASSWORD=xxx node test/eval/suite/s10-degrade.mjs
  *   DEGRADE_CASE=rerank-model ...        # 只跑某一组
+ *
+ * 入口（G3 4.4.2 修）：原实现写死 `.run-build/main.js`（`tsc --outDir ./.run-build` 的产物）。
+ * 该目录不在仓库里、也不在 `nest build` 的产出路径上，于是本套件在 2026-10-21 之后
+ * **一次都跑不起来**（`缺少编译产物 → exit 2`），「4/4 注入点通过」只剩 ignored 目录里的旧 JSON。
+ * 现在按 `EVAL_ENTRY` → `dist/main.js`（`nest build` 的真实产物）→ `.run-build/main.js` 顺序解析。
  */
 import { spawn } from 'node:child_process';
 import { writeFileSync, existsSync } from 'node:fs';
@@ -33,7 +38,13 @@ import { resolveSuiteDir, writeItemJson, writeItemLog, EVAL_ROOT } from '../lib/
 const HERE = dirname(fileURLToPath(import.meta.url));
 /** EVAL_ROOT = test/eval → 再上两级才是后端根（eval → test → backend） */
 const BACKEND_ROOT = join(EVAL_ROOT, '..', '..');
-const ENTRY = join(BACKEND_ROOT, '.run-build', 'main.js');
+/** 编译产物入口：显式指定优先，其次 dist（nest build），最后旧的 .run-build */
+const ENTRY =
+  process.env.EVAL_ENTRY ??
+  [join(BACKEND_ROOT, 'dist', 'main.js'), join(BACKEND_ROOT, '.run-build', 'main.js')].find(
+    (p) => existsSync(p),
+  ) ??
+  join(BACKEND_ROOT, 'dist', 'main.js');
 const BASE_PORT = 3011;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -46,10 +57,21 @@ const PROBES = [
 ];
 
 /**
- * 4 个注入点（工单 §s10 注入矩阵）。
- * `expectLog` 是该类降级**特有**的关键字，不能用通用的 "error" 代替。
+ * 注入矩阵。`expectLog` 是该类降级**特有**的关键字，不能用通用的 "error" 代替。
+ *
+ * `baseline`（G3 4.4.2 新增）是**不注入**的对照组：没有它，「触发后」的数字没有参照，
+ * 也就无法回答「降级到底改了什么」。它额外比对 `/rag/search` 的 `stages.rerank_ms`
+ * 与 top1 分数 —— rerank 生效时分数是 `relevance_score`（0~1），降级后是 `rrfScore`（≈0.03），
+ * 这个量级差是「重排真的被跳过了」的硬证据，比日志关键字更难做假。
  */
 const CASES = [
+  {
+    id: 'baseline',
+    label: '对照组：不注入任何故障',
+    env: {},
+    /** 对照组不断言降级文案 */
+    expectLog: null,
+  },
   {
     id: 'rerank-model',
     label: 'Rerank 模型名不存在',
@@ -66,6 +88,20 @@ const CASES = [
     // 端口 9 立即 ECONNREFUSED → catch 分支，这句才带「降级为 RRF 排序」
     expectLog: /重排接口调用失败.*降级为 RRF 排序/,
     maxElapsedMs: 40000, // 黑洞端口应快速失败，不能卡到超时
+  },
+  {
+    /**
+     * G3 4.4.2 新增：ES 不可达。
+     *
+     * 注入矩阵原来只覆盖 rerank / mem0 / redis 三个「外挂」，**漏掉了检索主库**。
+     * ES 一倒，`ragSearch.search()` 的两路召回都会抛，`pipelineKbSearch` 兜底成空资料
+     * （`前置 KB 检索降级`）—— 这是「知识库答不出来」最常见的一道降级，必须有证据。
+     * 用 9209 端口（本机无监听 → ECONNREFUSED），不动真实 9200。
+     */
+    id: 'es-down',
+    label: 'Elasticsearch 不可达（检索主库）',
+    env: { ES_NODE: 'http://127.0.0.1:9209' },
+    expectLog: /前置 KB 检索降级/,
   },
   {
     id: 'mem0-key',
@@ -175,6 +211,33 @@ async function probeChat(port, token, content) {
   }
 }
 
+/**
+ * 直接打检索层（G3 4.4.2）：`/rag/search` 的 `stages` 把「重排有没有真的跑」摊开了。
+ * rerank 生效 → `rerank_ms > 0` 且 top1 分数是 `relevance_score`（0~1）；
+ * 降级 → `rerank_ms = 0` 且分数是 `rrfScore`（双路上限 ≈0.033）。
+ * 这个量级差是本套件里最难做假的一条证据。
+ */
+async function probeRag(port, token, q = '加班餐补一个月能领多少') {
+  try {
+    const res = await fetch(
+      `http://127.0.0.1:${port}/rag/search?q=${encodeURIComponent(q)}&top_k=5&rerank=true`,
+      { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(60000) },
+    );
+    if (!res.ok) return { status: res.status, error: (await res.text()).slice(0, 200) };
+    const j = await res.json();
+    return {
+      status: 200,
+      items: (j.items ?? []).length,
+      rerank_ms: j.stages?.rerank_ms ?? null,
+      top1_score: j.items?.[0]?.score ?? null,
+      top1_title: j.items?.[0]?.doc_title ?? null,
+      took_ms: j.took_ms ?? null,
+    };
+  } catch (err) {
+    return { status: 0, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
 /** Windows 上 kill 要连子进程一起，否则端口不释放 */
 function killServer(child) {
   return new Promise((resolve) => {
@@ -207,8 +270,8 @@ async function main() {
   console.log('='.repeat(70));
 
   if (!existsSync(ENTRY)) {
-    console.log(`  ❌ 缺少编译产物 ${ENTRY}，先跑 tsc --outDir ./.run-build`);
-    writeItemJson(suiteDir, 's10-degrade', { status: 'skip', reason: '缺少 .run-build/main.js' });
+    console.log(`  ❌ 缺少编译产物 ${ENTRY}，先 \`npx nest build\`（或 EVAL_ENTRY=<path> 指定）`);
+    writeItemJson(suiteDir, 's10-degrade', { status: 'skip', reason: `缺少编译产物 ${ENTRY}` });
     process.exitCode = 2;
     return;
   }
@@ -262,6 +325,14 @@ async function main() {
         }
         record.probes = probes;
 
+        // 检索层打点（与对话同进程、同配置）：看重排有没有真的被跳过
+        const rag = await probeRag(port, ready.token);
+        record.rag_probe = rag;
+        console.log(
+          `    /rag/search：items=${rag.items ?? '—'} rerank_ms=${rag.rerank_ms ?? '—'} ` +
+            `top1_score=${rag.top1_score ?? '—'}`,
+        );
+
         const allOk = probes.every((p) => p.status === 200 && !p.empty);
         const allFast = probes.every((p) => !p.slow);
         record.all_ok = allOk;
@@ -271,16 +342,23 @@ async function main() {
         const logs = server.logs();
         // 全量落盘，便于事后核对「到底有没有走到那条路径」（比对仅留命中行更容易翻案）
         writeFileSync(join(suiteDir, `s10-${c.id}-full.log`), logs, 'utf8');
-        const hit = c.expectLog.test(logs);
+        /** 对照组（expectLog=null）不断言降级文案，只证明「不注入时一切正常」 */
+        const hit = c.expectLog ? c.expectLog.test(logs) : true;
         record.log_matched = hit;
-        record.expect_log = String(c.expectLog);
-        const matchedLines = logs
-          .split(/\r?\n/)
-          .filter((l) => c.expectLog.test(l))
-          .slice(0, 5);
+        record.expect_log = c.expectLog ? String(c.expectLog) : null;
+        const matchedLines = c.expectLog
+          ? logs
+              .split(/\r?\n/)
+              .filter((l) => c.expectLog.test(l))
+              .slice(0, 5)
+          : [];
         record.log_samples = matchedLines;
 
-        console.log(`  ${hit ? '✅' : '❌'} 日志出现降级标记 ${c.expectLog}`);
+        console.log(
+          c.expectLog
+            ? `  ${hit ? '✅' : '❌'} 日志出现降级标记 ${c.expectLog}`
+            : '  ▫️ 对照组：不做降级文案断言',
+        );
         for (const l of matchedLines) console.log(`      ${l.trim().slice(0, 150)}`);
         console.log(`  ${allOk ? '✅' : '❌'} 主链路正常（HTTP 200 + 答案非空）`);
         if (c.maxElapsedMs) {
@@ -305,20 +383,59 @@ async function main() {
     console.log('');
   }
 
-  const passed = results.filter((r) => r.passed).length;
-  const status = passed === results.length ? 'pass' : 'fail';
-  const failedIds = results.filter((r) => !r.passed).map((r) => r.id);
+  /** 对照组不算「注入点」，只算参照 */
+  const injected = results.filter((r) => r.id !== 'baseline');
+  const passed = injected.filter((r) => r.passed).length;
+  const status =
+    passed === injected.length &&
+    results.find((r) => r.id === 'baseline')?.passed !== false
+      ? 'pass'
+      : 'fail';
+  const failedIds = injected.filter((r) => !r.passed).map((r) => r.id);
+
+  /**
+   * 「触发前 vs 触发后」对照表（G3 4.4.2）：以 baseline 为基准逐项比。
+   * 这才是本轮缺口的正题 —— 只报「注入后 200 有答案」等于没证明降级生效。
+   */
+  const base = results.find((r) => r.id === 'baseline');
+  const diff = base
+    ? injected.map((r) => ({
+        id: r.id,
+        label: r.label,
+        ok_before: base.all_ok,
+        ok_after: r.all_ok,
+        elapsed_before:
+          base.probes?.length > 0
+            ? Math.round(base.probes.reduce((s, p) => s + p.elapsed_ms, 0) / base.probes.length)
+            : null,
+        elapsed_after:
+          r.probes?.length > 0
+            ? Math.round(r.probes.reduce((s, p) => s + p.elapsed_ms, 0) / r.probes.length)
+            : null,
+        answer_len_before: base.probes?.map((p) => p.answer_len) ?? null,
+        answer_len_after: r.probes?.map((p) => p.answer_len) ?? null,
+        rerank_ms_before: base.rag_probe?.rerank_ms ?? null,
+        rerank_ms_after: r.rag_probe?.rerank_ms ?? null,
+        top1_score_before: base.rag_probe?.top1_score ?? null,
+        top1_score_after: r.rag_probe?.top1_score ?? null,
+        items_before: base.rag_probe?.items ?? null,
+        items_after: r.rag_probe?.items ?? null,
+        degradation_marker: r.log_samples?.[0]?.trim() ?? (r.log_matched ? '（命中）' : '（未命中）'),
+      }))
+    : [];
 
   const payload = {
     id: 's10',
-    name: '降级有效性（4 注入点）',
+    name: `降级有效性（${injected.length} 个注入点 + 1 对照组）`,
     status,
-    metric: `${passed}/${results.length} 注入点验证通过`,
+    metric: `${passed}/${injected.length} 注入点验证通过`,
     target: '每点都满足：进程就绪 + 200 非空 + 日志命中降级标记',
     conclusion:
       status === 'pass'
-        ? `${results.length} 个注入点在故障下均保持主链路可用，且日志证实降级分支被实际走到`
+        ? `${injected.length} 个注入点在故障下均保持主链路可用，且日志证实降级分支被实际走到；对照组建模正常`
         : `失败注入点：${failedIds.join(', ')} —— 详见各项 verdict`,
+    /** baseline 与各注入点的逐项对照（触发前 vs 触发后） */
+    before_after: diff,
     cases: results,
     observations: results
       .filter((r) => r.note)
@@ -328,12 +445,29 @@ async function main() {
       '判定要求「日志命中该类降级特有标记」，只看「200+有答案」会把没走到降级分支的情况误判为通过',
       'rerank 的两条分支文案不同：HTTP 非 200 → 「重排接口响应异常」（无「降级」字样）；抛错/超时 → 「重排接口调用失败…降级为 RRF 排序」。匹配串必须先读代码再定',
       'Redis 注入若导致进程起不来，判定为 server_not_ready 而非「降级失败」——起不来说明没有降级设计',
+      'baseline 是对照组：不注入任何故障，用来给出「触发前」的答案字数 / rerank_ms / top1 分数',
+      'es-down 注入的是 ES_NODE=http://127.0.0.1:9209（本机无监听），不动真实 9200；判据是「前置 KB 检索降级」',
+      'rerank 是否真的被跳过看两处：日志文案 + `/rag/search` 的 `rerank_ms`（生效>0）与 top1 分数量级（relevance_score 0~1 vs rrfScore ≈0.03）',
     ],
   };
   writeItemJson(suiteDir, 's10-degrade', payload);
   if (logSections.length) writeItemLog(suiteDir, 's10-degrade', logSections.join('\n'));
 
   console.log('='.repeat(70));
+  if (diff.length) {
+    console.log('触发前(baseline) vs 触发后：');
+    console.log('  注入点            200非空  答案字数(前→后)   rerank_ms(前→后)   top1_score(前→后)  items(前→后)');
+    for (const d of diff) {
+      console.log(
+        `  ${d.id.padEnd(18)}${String(d.ok_after).padEnd(8)}` +
+          `${String(d.answer_len_before?.join('/')).padEnd(17)}` +
+          `${String(d.answer_len_after?.join('/')).padEnd(18)}` +
+          `${`${d.rerank_ms_before}→${d.rerank_ms_after}`.padEnd(19)}` +
+          `${`${d.top1_score_before}→${d.top1_score_after}`.padEnd(20)}` +
+          `${d.items_before}→${d.items_after}`,
+      );
+    }
+  }
   console.log(`结论：${payload.conclusion}`);
   console.log(`状态：${status === 'pass' ? '✅ 通过' : '❌ 失败'}`);
   console.log(`明细：${join(suiteDir, 's10-degrade.json')}`);
