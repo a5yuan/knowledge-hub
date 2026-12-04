@@ -98,8 +98,12 @@ export function createDocument(payload: DocumentCreatePayload): Promise<Document
 }
 
 /**
- * 批量上传文件。真实通道：N 次单文件 POST（字段 file，附 authorId/createBy）→
+ * 批量上传文件。真实通道：N 次单文件 POST（字段仅 file）→
  * 补偿 PATCH 补分类/标签/可见性；单文件失败不阻断其余，单独呈现失败项（工单 03 写路径）。
+ *
+ * 工单 36：不再发送 authorId/createBy。作者与操作人由后端从 token 推导
+ * （`author_id = operated_by = 当前登录用户`），请求体里的署名一律不被信任。
+ * 代传（admin 替别人署名）不在前端开放，走接口调用。
  */
 export async function uploadDocuments(
   files: File[],
@@ -115,15 +119,11 @@ export async function uploadDocuments(
     return { items, failed: [] }
   }
 
-  const snowflake = /^\d+$/.test(me)
   const results = await Promise.allSettled(
     files.map(async (file) => {
       const form = new FormData()
       form.append('file', file)
-      if (snowflake) {
-        form.append('authorId', me)
-        form.append('createBy', me)
-      }
+      // 工单 36：不传 authorId/createBy —— 署名由后端取 token，前端传的值服务端已忽略
       const raw = await request<{ id: string; source_file_url: string | null }>({
         baseURL,
         url,

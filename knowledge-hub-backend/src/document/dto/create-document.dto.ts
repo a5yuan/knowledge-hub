@@ -40,12 +40,24 @@ export class CreateDocumentDto {
   @IsString()
   team_id?: string;
 
-  /** 作者ID（雪花ID） */
+  /**
+   * 作者ID（雪花ID）—— **代传专用**（36 号工单）。
+   *
+   * - 不传：作者 = 当前登录用户（普通自传，推荐）
+   * - 传了且等于自己：等价于不传
+   * - 传了且 ≠ 自己：**必须是 admin**，否则 403；且服务端会校验该用户在 kh_user 存在且未删除，否则 400
+   *
+   * 真实操作人一律记入 `operated_by`（取自 token，不取请求体）。
+   */
   @IsOptional()
   @IsString()
   author_id?: string;
 
-  /** 创建人ID（雪花ID） */
+  /**
+   * 创建人ID（雪花ID）
+   * @deprecated 36 号工单：服务端**强制取当前登录用户**，本字段被忽略。
+   * 保留仅为不破坏既有调用方的请求体校验（`whitelist: true` 下未声明的字段会被剥离）。
+   */
   @IsOptional()
   @IsString()
   create_by?: string;

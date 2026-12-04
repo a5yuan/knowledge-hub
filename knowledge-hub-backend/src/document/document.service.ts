@@ -1,5 +1,6 @@
 import {
     BadRequestException,
+    ForbiddenException,
     Injectable,
     InternalServerErrorException,
     Logger,
@@ -84,12 +85,75 @@ export class DocumentService {
     }
 
     /**
+     * 解析「作者 / 真实操作人」这一对署名（36 号工单）。
+     *
+     * 背景：此前 `author_id` 与 `create_by` 直接取自请求体，
+     * 任何登录用户都能替别人署名 —— 而 `author_id` 是可见性规则 1（本人文档）的判据，
+     * 伪造它等于伪造访问权，也是审计上的栽赃。
+     *
+     * 语义（保留 admin 代传能力）：
+     * - `author_id`     = 被署名的作者（代传时是别人）
+     * - `operated_by`   = 真实按下按钮的人（永远取 token，不取请求体）
+     * - `create_by`     = 创建人，普通自传时与上面两者相同；**不再从请求体读取**
+     *
+     * 规则：
+     * - 不传 → 自传，`author_id = operated_by = 当前用户`
+     * - 传了且等于自己 → 等价于不传（放行）
+     * - 传了且不等于自己 → 必须是 admin，否则 403；是 admin 时还要校验被署名者真实存在
+     * - 未登录 → 一律 null（不允许凭空署名）
+     */
+    private async resolveAuthorship(
+        requestedAuthor: string | null | undefined,
+        user?: AuthUser,
+    ): Promise<{ authorId: string | null; operatedBy: string | null }> {
+        const operatorId = user?.userId ?? null;
+        // 未登录（正常走不到：全局 JwtAuthGuard 兜底），不接受任何署名
+        if (!operatorId) {
+            return { authorId: null, operatedBy: null };
+        }
+        // 空串/纯空白视同未传（避免「传了空字符串」被当成一次代传）
+        const requested = requestedAuthor?.trim() || null;
+        if (!requested || requested === operatorId) {
+            return { authorId: operatorId, operatedBy: operatorId };
+        }
+        // 到这里是代传：author ≠ operator
+        if (!user?.roles?.includes('ROLE_ADMIN')) {
+            throw new ForbiddenException('仅管理员可替他人署名（代传）');
+        }
+        /**
+         * bigint 列的边界校验，两段都不能少：
+         * 1. 非纯数字 → PG 类型错误（500）
+         * 2. 纯数字但超出 int8 范围（> 9223372036854775807）→ PG 同样 500，
+         *    报 `value "..." is out of range for type bigint`。
+         * 两种情况语义上都是「这个作者不存在」，所以统一按 400 答复，
+         * 而不是把一个 500 泄漏给调用方（也不会在日志里堆 QueryFailedError）。
+         */
+        if (!/^\d+$/.test(requested) || BigInt(requested) > 9223372036854775807n) {
+            throw new BadRequestException(`代传作者 ${requested} 不存在或已删除`);
+        }
+        const exists = await this.userRepo.findOne({
+            where: { id: requested, deleted: false },
+            select: { id: true },
+        });
+        if (!exists) {
+            throw new BadRequestException(`代传作者 ${requested} 不存在或已删除`);
+        }
+        return { authorId: requested, operatedBy: operatorId };
+    }
+
+    /**
      * 上传文件并提交异步解析（对应流程图：上传 → RustFS 原文件 → PG 草稿 → 后台解析）
      * 立即返回草稿摘要 JSON，前端轮询 GET /document/:id 拿状态与正文
      */
     async upload(file: Express.Multer.File, dto?: UploadDocumentDto, user?: AuthUser) {
         // multer 在 Windows 下把 originalname 按 latin1 解码，中文文件名需转回 UTF-8
         const filename = Buffer.from(file.originalname, 'latin1').toString('utf8');
+
+        /**
+         * 36 号工单：署名必须在**落任何存储之前**定下来 ——
+         * 403/400 若发生在 RustFS/Mongo 写入之后，就会留下一份没有归属的孤儿文件。
+         */
+        const { authorId, operatedBy } = await this.resolveAuthorship(dto?.authorId, user);
 
         const id = this.snowflake.generate();
         const objectKey = `documents/${id}/${filename}`;
@@ -114,9 +178,10 @@ export class DocumentService {
             status: 0, // 草稿
             // 20 号工单：文件体积入元数据（个人中心存储占用 / 列表 fileSize 的唯一来源）
             file_size: String(file.size),
-            // 09 号工单：作者缺省取当前登录用户（否则 author_id 为空的文档对上传者本人也不可见）
-            author_id: dto?.authorId ?? user?.userId ?? null,
-            create_by: dto?.createBy ?? user?.userId ?? null,
+            // 36 号工单：作者/操作人来自 token（代传仅 admin），不再取请求体的 create_by
+            author_id: authorId,
+            operated_by: operatedBy,
+            create_by: operatedBy,
         });
         await this.documentRepo.save(doc);
         this.logger.log(`文件上传完成 docId=${id} filename=${filename} size=${file.size} bytes`);
@@ -176,9 +241,19 @@ export class DocumentService {
         if (this.reviewEnabled && dto.status === STATUS_PUBLISHED) {
             throw new BadRequestException('审核已开启，请创建草稿后走 /publish 提审流程');
         }
-        // 17 号工单：tag_ids 走关联表；tags 是派生值，剔除避免客户端直写造成串/关联漂移
+        /**
+         * 17 号工单：tag_ids 走关联表；tags 是派生值，剔除避免客户端直写造成串/关联漂移。
+         * 36 号工单：`author_id` / `create_by` 也一并摘掉，由服务端重新赋值 ——
+         * 只覆盖不摘掉，署名就仍然依赖「展开与赋值谁在后面」这种顺序巧合。
+         */
+        const requestedAuthor = dto.author_id;
         const { tag_ids, ...rest } = dto;
         delete (rest as { tags?: string }).tags;
+        delete rest.author_id;
+        delete rest.create_by;
+
+        // 校验在写库之前：403/400 不该留下一条半成品文档
+        const { authorId, operatedBy } = await this.resolveAuthorship(requestedAuthor, user);
 
         const id = this.snowflake.generate();
         const content = await this.contentModel.create({ documentId: id });
@@ -186,8 +261,9 @@ export class DocumentService {
             ...rest,
             id,
             content_id: content._id.toString(),
-            author_id: dto.author_id ?? user?.userId ?? null,
-            create_by: dto.create_by ?? user?.userId ?? null,
+            author_id: authorId,
+            operated_by: operatedBy,
+            create_by: operatedBy,
         });
         const saved = await this.documentRepo.save(doc);
         const tagIds = tag_ids ?? [];
@@ -719,6 +795,29 @@ export class DocumentService {
         const { tag_ids, ...rest } = dto;
         const patch: Partial<UpdateDocumentDto> = { ...rest };
         delete patch.tags;
+        /**
+         * 36 号工单：PATCH 也能改作者 —— 必须堵住，否则 create/upload 加的那道门等于白加。
+         *
+         * `UpdateDocumentDto extends PartialType(CreateDocumentDto)`，所以 `author_id` /
+         * `create_by` / `update_by` **确实**在这个 DTO 上（工单里「PATCH 改不了作者」的前提不成立），
+         * 而 ROLE_USER 在 init.sql 里就持有 `document:edit`（kh_role_permission 4100000000000000009）。
+         * 换句话说：不堵这里，普通用户 PATCH { author_id: 别人 } 一样能栽赃，
+         * 还能顺手把文档从真正作者的「本人文档」里挪走（可见性规则 1 的判据就是 author_id）。
+         *
+         * 处理方式与 create 保持一致：传了别人的 author_id 就按代传走同一套校验（仅 admin + 存在性），
+         * 同时 `operated_by` 记真实操作人；`create_by` 是创建人，PATCH 一律忽略。
+         */
+        const requestedAuthor = dto.author_id;
+        delete patch.author_id;
+        delete patch.create_by;
+        delete patch.update_by;
+        // 只有真的带了一个作者值才动署名：PATCH 传 null/空串按「不改动」处理，
+        // 否则一次手滑的 null 会把文档作者静默改成操作者本人（等于把文档从原作者手里挪走）
+        if (requestedAuthor !== undefined && String(requestedAuthor ?? '').trim() !== '') {
+            const { authorId, operatedBy } = await this.resolveAuthorship(requestedAuthor, user);
+            doc.author_id = authorId;
+            doc.operated_by = operatedBy;
+        }
         Object.assign(doc, patch);
         // PATCH 触发的发布同样补齐 publish_time，与 publish 接口行为一致
         if (doc.status === 1 && prevStatus !== 1 && !doc.publish_time) {
@@ -1008,6 +1107,13 @@ const CHANGE_FIELDS: { field: keyof DocumentChangeSnapshot; label: string }[] = 
     { field: 'summary', label: '摘要' },
     { field: 'category_id', label: '分类' },
     { field: 'folder_id', label: '目录' },
+    /**
+     * 36 号工单：作者变更必须留痕。
+     * 代传（admin 替别人署名）本身是合法操作，但它改的正是可见性规则 1 的判据 ——
+     * 不进审计摘要的话，日志里只会看到一条「更新文档元数据」，
+     * 事后没人能查出「这篇文档是什么时候、被谁改到了谁名下」。
+     */
+    { field: 'author_id', label: '作者' },
     { field: 'team_id', label: '所属团队' },
     { field: 'is_public', label: '可见范围' },
     { field: 'status', label: '状态' },
