@@ -115,6 +115,19 @@ export class KhDocument {
   @Column({ type: 'bigint', nullable: true })
   update_by: string | null;
 
+  /**
+   * 真实操作人ID（36 号工单）。
+   *
+   * 仅在**代传**时与 `author_id` 不同：admin 替别人署名上传时，
+   * `author_id` 记被署名的作者，本列记真正按下按钮的 admin。
+   * 普通自传场景两者相等（存量已回填为 `create_by`）。
+   *
+   * 用途：审计追溯。**不参与可见性判定** —— 可见性仍只看 `author_id`（规则 1「本人文档」），
+   * 所以 admin 代传后无法靠本列"认领"该文档。
+   */
+  @Column({ type: 'bigint', nullable: true })
+  operated_by: string | null;
+
   /** 逻辑删除标记 */
   @Column({ type: 'boolean', default: false })
   deleted: boolean;

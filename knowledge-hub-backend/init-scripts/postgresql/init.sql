@@ -528,3 +528,12 @@ ON CONFLICT DO NOTHING;
 -- 文档文件体积（字节）：MyStats.totalSize 与列表 fileSize 的唯一来源。
 -- 存量文档与在线文档为 NULL —— 前端按 undefined / '—' 处理，聚合时 COALESCE 为 0。
 ALTER TABLE kh_document ADD COLUMN IF NOT EXISTS file_size BIGINT;
+
+-- ==================== 代传审计（36 号工单） ====================
+
+-- 真实操作人：仅当 admin 替别人署名时与 author_id 不同；普通自传两者相等。
+-- 回填取 create_by —— 存量全是「自己传自己」，两边本就相等，等价于标记「非代传」。
+-- 不参与可见性判定（可见性仍只看 author_id）。
+ALTER TABLE kh_document ADD COLUMN IF NOT EXISTS operated_by BIGINT;
+UPDATE kh_document SET operated_by = create_by WHERE operated_by IS NULL AND create_by IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_kh_document_operated_by ON kh_document(operated_by);
