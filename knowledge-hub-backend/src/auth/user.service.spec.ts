@@ -55,16 +55,21 @@ function makeService(requireEmailVerification: boolean) {
     const deptRepo = {
         findOne: jest.fn().mockResolvedValue(null),
     };
+    // issues/36-refresh-revocation.md：改密后按 user_id 批量吊销 refresh token
+    const refreshTokenRepo = {
+        update: jest.fn().mockResolvedValue({ affected: 1 }),
+    };
     const svc = new UserService(
         userRepo as unknown as Repository<never>,
         roleRepo as unknown as Repository<never>,
         userRoleRepo as unknown as Repository<never>,
         deptRepo as unknown as Repository<never>,
+        refreshTokenRepo as unknown as Repository<never>,
         redis as unknown as RedisService,
         mail as unknown as MailService,
         makeConfig(requireEmailVerification),
     );
-    return { svc, userRepo, roleRepo, userRoleRepo, deptRepo, redis, mail };
+    return { svc, userRepo, roleRepo, userRoleRepo, deptRepo, refreshTokenRepo, redis, mail };
 }
 
 describe('UserService 注册分叉（REQUIRE_EMAIL_VERIFICATION）', () => {
@@ -205,6 +210,22 @@ describe('UserService 找回密码（验证码一次性）', () => {
         expect(redis.del).toHaveBeenCalledWith('email:reset:admin@company.com');
         const [, patch] = userRepo.update.mock.calls[0] as [unknown, { password: string }];
         expect(patch.password).toMatch(/^\$2[aby]\$/);
+    });
+
+    it('reset：改密成功后吊销该用户全部 refresh token（旧会话不得再续期）', async () => {
+        const { svc, redis, userRepo, refreshTokenRepo } = makeService(true);
+        redis.get.mockResolvedValueOnce('123456');
+        userRepo.findOne.mockResolvedValueOnce({ id: '1000000000000000001' });
+
+        await svc.resetPassword('admin@company.com', '123456', 'new-pass-66');
+
+        expect(refreshTokenRepo.update).toHaveBeenCalledTimes(1);
+        const [where, patch] = refreshTokenRepo.update.mock.calls[0] as [
+            { user_id: string },
+            { revoked_at: Date },
+        ];
+        expect(where.user_id).toBe('1000000000000000001');
+        expect(patch.revoked_at).toBeInstanceOf(Date);
     });
 
     it('reset：验证码错误 → 400 且不消耗 Redis 中的正确码（错码不销毁验证机会）', async () => {

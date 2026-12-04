@@ -23,6 +23,7 @@ import { KhUserRole } from './entities/kh-user-role.entity';
 import { KhPermission } from './entities/kh-permission.entity';
 import { KhRolePermission } from './entities/kh-role-permission.entity';
 import { KhUserPermission } from './entities/kh-user-permission.entity';
+import { RefreshToken } from './entities/refresh-token.entity';
 import { KhDepartment } from '../department/entities/kh-department.entity';
 import { OperationModule } from '../operation/operation.module';
 
@@ -46,6 +47,8 @@ import { OperationModule } from '../operation/operation.module';
       KhUserPermission,
       // 18 号工单：/auth/me 与 login 响应补 department_name（联 kh_department 取名称）
       KhDepartment,
+      // refresh 吊销工单（issues/36-refresh-revocation.md）：refresh token 白名单（签发落库 / 刷新查表 / 登出与改密吊销）
+      RefreshToken,
     ]),
     PassportModule.register({ defaultStrategy: 'jwt' }),
     JwtModule.registerAsync({

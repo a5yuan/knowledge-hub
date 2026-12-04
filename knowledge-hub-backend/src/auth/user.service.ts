@@ -15,6 +15,8 @@ import SnowflakeId from 'snowflake-id';
 import { KhUser } from './entities/kh-user.entity';
 import { KhRole } from './entities/kh-role.entity';
 import { KhUserRole } from './entities/kh-user-role.entity';
+import { RefreshToken } from './entities/refresh-token.entity';
+import { revokeAllForUser } from './refresh-token.util';
 import { KhDepartment } from '../department/entities/kh-department.entity';
 import { RegisterDto } from './dto/register.dto';
 import { RedisService } from './redis.service';
@@ -51,6 +53,9 @@ export class UserService {
     // 18 号工单：/auth/me 与 login 响应补 department_name
     @InjectRepository(KhDepartment)
     private readonly deptRepo: Repository<KhDepartment>,
+    // refresh 吊销工单（issues/36-refresh-revocation.md）：改密 / 重置密码后吊销该用户全部 refresh token
+    @InjectRepository(RefreshToken)
+    private readonly refreshTokenRepo: Repository<RefreshToken>,
     private readonly redis: RedisService,
     private readonly mail: MailService,
     config: ConfigService,
@@ -190,6 +195,9 @@ export class UserService {
   /**
    * 重置密码：校验验证码（一次性，校验通过即删除）→ 新密码 bcrypt 写库
    * 验证码错误/过期/已使用 → 400；错码不消耗正确码
+   *
+   * refresh 吊销工单（issues/36-refresh-revocation.md）：改密后**吊销该用户全部 refresh token** —— 否则攻击者用旧 refresh
+   * 能一直换出新 access，改密就成了自我安慰。
    */
   async resetPassword(email: string, code: string, newPassword: string): Promise<{ message: string }> {
     const normalized = email.toLowerCase();
@@ -201,8 +209,20 @@ export class UserService {
     // 一次性消费：重置成功后验证码立即失效（图 3 第 5 步）
     await this.redis.del(key);
     const password = await bcrypt.hash(newPassword, BCRYPT_COST);
+    const user = await this.userRepo.findOne({
+      where: { email: normalized, deleted: false },
+      select: { id: true },
+    });
     await this.userRepo.update({ email: normalized, deleted: false }, { password });
-    this.logger.log(`密码重置成功 email=${normalized}`);
+    if (user) {
+      const revoked = await revokeAllForUser(this.refreshTokenRepo, user.id);
+      this.logger.log(
+        `密码重置成功 email=${normalized} userId=${user.id} 已吊销 refreshToken ${revoked} 个`,
+      );
+    } else {
+      // 验证码已通过但用户已被删除：不泄露细节，日志留痕即可
+      this.logger.warn(`密码重置命中已删除用户 email=${normalized}`);
+    }
     return { message: '密码重置成功，请使用新密码登录' };
   }
 

@@ -1,10 +1,11 @@
-import { Body, Controller, Get, Post, Query, Res } from '@nestjs/common';
+import { Body, Controller, Get, Headers, Ip, Post, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { AuthService } from './auth.service';
 import { UserService } from './user.service';
 import { PermissionService } from './permission.service';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
+import { LogoutDto } from './dto/logout.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
 import { ResendActivationDto } from './dto/resend-activation.dto';
 import { SendResetCodeDto } from './dto/send-reset-code.dto';
@@ -59,18 +60,43 @@ export class AuthController {
     return this.userService.resetPassword(dto.email, dto.code, dto.newPassword);
   }
 
-  /** 登录（公开）：校验密码 → 未激活/禁用 403 → 更新 lastLoginAt → 签发双 token + userInfo */
+  /**
+   * 登录（公开）：校验密码 → 未激活/禁用 403 → 更新 lastLoginAt → 签发双 token + userInfo
+   * refresh 吊销工单（issues/36-refresh-revocation.md）：带上 UA / IP 落 kh_refresh_token，为「我的登录设备」预留
+   */
   @Public()
   @Post('login')
-  login(@Body() dto: LoginDto) {
-    return this.authService.login(dto);
+  login(
+    @Body() dto: LoginDto,
+    @Headers('user-agent') userAgent?: string,
+    @Ip() ip?: string,
+  ) {
+    return this.authService.login(dto, { userAgent, ip });
   }
 
-  /** 刷新 token（公开）：校验 refreshToken → 重查用户 → 轮换签发新双 token */
+  /**
+   * 刷新 token（公开）：校验 refreshToken → 查表（未吊销/未过期）→ 重查用户 → 轮换签发新双 token
+   * refresh 吊销工单（issues/36-refresh-revocation.md）：旧 refresh 在轮换时标记 revoked，重放必 401
+   */
   @Public()
   @Post('refresh')
-  refresh(@Body() dto: RefreshTokenDto) {
-    return this.authService.refresh(dto);
+  refresh(
+    @Body() dto: RefreshTokenDto,
+    @Headers('user-agent') userAgent?: string,
+    @Ip() ip?: string,
+  ) {
+    return this.authService.refresh(dto, { userAgent, ip });
+  }
+
+  /**
+   * 登出（公开，refresh 吊销工单）：吊销请求体里的**这一个** refresh token，其余会话不受影响。
+   * 刻意不要 access token：access 过期后仍需能吊销 refresh，否则泄露窗口又回来了。
+   * 幂等 —— 已吊销/不存在同样返回成功（同时避免成为 token 存在性探测接口）。
+   */
+  @Public()
+  @Post('logout')
+  logout(@Body() dto: LogoutDto) {
+    return this.authService.logout(dto);
   }
 
   /** 当前登录用户信息（需登录，request.user 由 JwtStrategy 实时重查 DB 组装） */

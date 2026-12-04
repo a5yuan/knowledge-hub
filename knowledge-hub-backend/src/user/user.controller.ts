@@ -1,4 +1,5 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { UserAdminService } from './user.service';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
@@ -16,6 +17,7 @@ import type { AuthUser } from '../auth/interfaces/auth-user.interface';
  *
  * 四路由无路径冲突（无 @Get(':id')），不需要顺序处理。
  */
+@ApiTags('user')
 @Controller('user')
 export class UserController {
     constructor(private readonly userAdminService: UserAdminService) {}

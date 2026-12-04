@@ -67,9 +67,26 @@ auth/ ──→ user/（避免：auth 内的 UserService 与 user/ 的 UserAdmin
 
 工单里预先分配的号段必然撞车（18 号预留的 `…0061/0062` 已被 17 号占用）。**实施时现查现取。**
 
-### refresh token 无服务端吊销
+### refresh token 的服务端状态（`kh_refresh_token`）
 
-泄露窗口 = refresh 有效期（默认 7d）。已知缺陷，见 `../pitfalls.md` §四。
+**已修**（原缺陷「无服务端吊销，泄露窗口 7d」）。refresh 不再是纯无状态 JWT：
+
+- 签发时把 **sha256 哈希**落 `kh_refresh_token`（不存明文，不用 bcrypt —— 校验必须能按哈希走索引查）
+- `refresh()` 验签后**必须查表**：`revoked_at IS NULL` 且 `expires_at > NOW()`
+- 轮换时旧行写 `revoked_at`（一次性使用，重放 401）；update 带 `revoked_at IS NULL` 条件，
+  `affected=0` 即判定并发抢先，直接 401
+- 登出 = 吊销**当前一个**；改密 / 禁用 / 删除 = 吊销该用户**全部**
+
+**access token 仍是无状态**（不动）：登出后旧 access 能用到自然过期（≤ `JWT_ACCESS_EXPIRES`）。
+这是刻意的 —— 给 access 加查表等于每个业务请求多一次数据库往返，换来的只是缩短一个本来就短的窗口。
+
+⚠️ **新增签发路径必须落库**：任何直接 `jwt.sign({type:'refresh'})` 而不 insert 的代码，
+签出的 token 换不出新 token（白名单里没有 = 拒绝）。签发统一走 `AuthService.issueTokenPair()`。
+
+⚠️ **refresh payload 必须带 `jti`**：JWT 的 `iat` 只精确到秒，同一用户同一秒登录两次
+会签出字节完全相同的 token，撞 `token_hash` 唯一索引（500）或让两个会话共用一行。
+
+设计记录见 `backend-integration/issues/36-refresh-revocation.md`。
 
 ## 测试方式
 

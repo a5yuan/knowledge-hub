@@ -539,6 +539,35 @@ UPDATE kh_document SET operated_by = create_by WHERE operated_by IS NULL AND cre
 CREATE INDEX IF NOT EXISTS idx_kh_document_operated_by ON kh_document(operated_by);
 
 
+-- ==================== refresh token 服务端吊销（issues/36-refresh-revocation.md） ====================
+
+-- refresh token 白名单。synchronize=false（见 app.module.ts），本段是建表的**唯一**来源。
+--
+-- 设计取舍：只存 sha256 哈希，不存明文 —— 库被拖走时拿不到可用的 refresh token。
+-- 不用 bcrypt：token 是 32 字节随机量的签名串，无需抗暴力破解，且校验必须能按哈希
+-- 直接走索引查（bcrypt 加盐后无法索引查询）。
+--
+-- revoked_at IS NULL = 有效。轮换 / 登出 / 改密 / 禁用 / 删除都只写这个时间戳，
+-- 行不删（保留审计线索）。过期行由应用在签发新 token 时按用户顺手清掉。
+CREATE TABLE IF NOT EXISTS kh_refresh_token (
+    id BIGINT PRIMARY KEY,                              -- 记录 ID（雪花）
+    user_id BIGINT NOT NULL REFERENCES kh_user(id),     -- 归属用户
+    token_hash VARCHAR(64) NOT NULL,                    -- refresh token 的 sha256（hex）
+    expires_at TIMESTAMPTZ NOT NULL,                    -- 过期时间（与 JWT exp 同源）
+    revoked_at TIMESTAMPTZ,                             -- 吊销时间：NULL = 有效
+    user_agent VARCHAR(255),                            -- 签发时 UA（「我的登录设备」预留）
+    ip VARCHAR(64),                                     -- 签发时 IP（同上）
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()       -- 签发时间
+);
+
+-- 校验路径就是「按哈希查一行」，这个唯一索引同时承担查表与去重
+CREATE UNIQUE INDEX IF NOT EXISTS uk_kh_refresh_token_hash ON kh_refresh_token(token_hash);
+-- 改密 / 禁用 / 删除按用户批量吊销（WHERE user_id = ? AND revoked_at IS NULL）
+CREATE INDEX IF NOT EXISTS idx_kh_refresh_token_user_id ON kh_refresh_token(user_id) WHERE revoked_at IS NULL;
+-- 过期行清理（WHERE user_id = ? AND expires_at < NOW()）
+CREATE INDEX IF NOT EXISTS idx_kh_refresh_token_expires_at ON kh_refresh_token(expires_at);
+
+
 -- ==================== 时间语义统一（25 号工单） ====================
 
 -- 上面 CREATE TABLE 里的时间列已直接写成 TIMESTAMPTZ（新装环境一次到位）。

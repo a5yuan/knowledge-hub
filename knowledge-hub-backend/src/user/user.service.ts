@@ -6,12 +6,14 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Brackets, In, Repository } from 'typeorm';
+import { Brackets, In, IsNull, Repository } from 'typeorm';
 import * as bcrypt from 'bcryptjs';
 import SnowflakeId from 'snowflake-id';
 import { KhUser } from '../auth/entities/kh-user.entity';
 import { KhRole } from '../auth/entities/kh-role.entity';
 import { KhUserRole } from '../auth/entities/kh-user-role.entity';
+import { RefreshToken } from '../auth/entities/refresh-token.entity';
+import { revokeAllForUser } from '../auth/refresh-token.util';
 import { KhDepartment } from '../department/entities/kh-department.entity';
 import { ADMIN_ROLE_CODE } from '../auth/permission.service';
 import { DEFAULT_ROLE_CODE } from '../auth/user.service';
@@ -72,6 +74,9 @@ export class UserAdminService {
     private readonly userRoleRepo: Repository<KhUserRole>,
     @InjectRepository(KhDepartment)
     private readonly deptRepo: Repository<KhDepartment>,
+    // refresh 吊销工单（issues/36-refresh-revocation.md）：禁用 / 重置密码 / 删除时吊销该用户全部 refresh token
+    @InjectRepository(RefreshToken)
+    private readonly refreshTokenRepo: Repository<RefreshToken>,
     // 19 号工单：用户管理审计埋点
     private readonly operation: OperationService,
   ) {}
@@ -235,6 +240,17 @@ export class UserAdminService {
     if (dto.role !== undefined) {
       await this.syncRole(target.id, dto.role);
     }
+
+    // refresh 吊销工单（issues/36-refresh-revocation.md）：管理员重置密码 / 禁用账号 → 吊销该用户全部 refresh token。
+    // 禁用本来靠 refresh 时的用户重查也能拦住，但那样只有「下次刷新」才生效；
+    // 显式吊销让「踢人」是立刻的，也让审计上能看出会话被清空。
+    if (dto.password !== undefined || target.status === 0) {
+      const revoked = await revokeAllForUser(this.refreshTokenRepo, target.id);
+      if (revoked > 0) {
+        this.logger.log(`用户会话已吊销 userId=${target.id} count=${revoked}`);
+      }
+    }
+
     this.logger.log(
       `用户更新成功 userId=${target.id} pwdReset=${dto.password !== undefined} operator=${operator?.userId ?? '-'}`,
     );
@@ -265,6 +281,12 @@ export class UserAdminService {
     await this.userRepo.manager.transaction(async (em) => {
       await em.update(KhUser, { id: target.id }, { deleted: true });
       await em.delete(KhUserRole, { user_id: target.id });
+      // refresh 吊销工单（issues/36-refresh-revocation.md）：删除即吊销全部会话（与角色关联同一事务，避免留下可用的半截授权）
+      await em.update(
+        RefreshToken,
+        { user_id: target.id, revoked_at: IsNull() },
+        { revoked_at: new Date() },
+      );
     });
     this.logger.log(`用户已删除（软删）userId=${target.id} operator=${operator.userId}`);
     // 19 号工单：审计埋点放在事务**之外** —— 事务回滚时不该留下「删除成功」的日志
