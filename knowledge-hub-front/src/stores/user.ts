@@ -1,9 +1,14 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import type { PublicUser } from '@/types/api'
-import { fetchMe, fetchMyPermissions, login as loginApi } from '@/api/auth'
+import {
+  fetchMe,
+  fetchMyPermissions,
+  login as loginApi,
+  logout as logoutApi,
+} from '@/api/auth'
 import { getToken, setToken } from '@/api/http'
-import { clearSession } from '@/api/session'
+import { clearSession, getRefreshToken } from '@/api/session'
 
 /**
  * 登录用户态：token 存 localStorage（见 api/http），用户信息存本 store。
@@ -101,12 +106,25 @@ export const useUserStore = defineStore('user', () => {
     return restoring
   }
 
-  /** 清空全部会话键（kh_token/kh_refresh_token/kh_token_exp/kh_mock_token）与用户态；页面跳转由调用方处理 */
-  function logout(): void {
-    clearSession()
-    user.value = null
-    permissionCodes.value = []
-    permissionStatus.value = 'idle'
+  /**
+   * 登出：先让服务端吊销 refresh token（工单 36），再清本地会话与用户态。
+   *
+   * 顺序不能反 —— 清了本地就拿不到 refreshToken 去吊销了。
+   * 服务端调用失败**不阻断登出**：接口挂了不能把用户卡在登录态，所以放 finally 里清本地。
+   * 页面跳转仍由调用方处理（保持原有契约）。
+   */
+  async function logout(): Promise<void> {
+    const refreshToken = getRefreshToken()
+    try {
+      await logoutApi(refreshToken)
+    } catch {
+      // 网络失败 / token 已失效都无所谓：本地照样要清干净
+    } finally {
+      clearSession()
+      user.value = null
+      permissionCodes.value = []
+      permissionStatus.value = 'idle'
+    }
   }
 
   /** 个人资料更新后同步本地用户态（顶栏显示跟随刷新） */
