@@ -22,8 +22,8 @@ scope: 全栈（后端 NestJS + 前端 Vue3）
 | P2 体验 | 4 | **4** | 0 | 0 |
 | 功能缺口 | 6 | **6** | 0 | 0 |
 | 工程债 | 6 | **6** | 0 | 0 |
-| 待决策 | 2 | 0 | 0 | 2 |
-| **合计** | **25** | **23** | **0** | **2** |
+| 待决策 | 2 | **2** | 0 | 0 |
+| **合计** | **25** | **25** | **0** | **0** |
 
 ---
 
@@ -241,17 +241,29 @@ scope: 全栈（后端 NestJS + 前端 Vue3）
 
 ---
 
-## 6. 待决策
+## 6. 待决策 `✅ 2/2 已定`
 
-### 6.1 路由 meta 缺权限码 `❓`
+### 6.1 路由 meta 缺权限码 `✅ 不是问题（清单写错了）`
 
-- `ai-qa`（AI 问答）与知识图谱两个路由没有对应的后端权限码。
-- 卡点：后端权限码表里没有这两个码，得先定产品语义（是全员可用，还是走角色分配）。
+- **原记录**：「后端权限码表里没有这两个码，得先定产品语义（全员可用 还是 走角色分配）」。
+- **实际**：工单 06 §11 原文写着「ai-qa/知识图谱**无权限码恒显示**」—— 这是当初就定好的设计，不是遗漏。前后端一致（`MainLayout.vue:28-29` 硬编码菜单 + 路由无 `meta.permission`）。
+- **安全性**：放开的只是「谁能用这个功能」，不是「能看到什么」。AI 问答检索走 `resolveVisibilityScope`，用户只拿得到自己可见的文档；知识图谱同理。
+- **结论**：维持现状。若将来真要按角色控制，加 `ai:use` 权限码并默认全员授予即可，不需要现在动。已收录进 `docs/glossary.md`（「恒显示路由」）。
 
-### 6.2 `kh_announcement.publish_time` 语义 `❓`
+### 6.2 `kh_announcement.publish_time` 语义 `✅ 已定：按天`
 
-- 实测按 **UTC** 落库（同行配对 0.00h，写入方 SQL 用 `NOW()`），与工单 25 的「按 `Asia/Shanghai` 解释」相反。
-- 转 `timestamptz` 时是照实测走的，要改回上海语义需要单独回滚这一列。
+- **原记录**：「实测按 UTC 落库，与工单 25 的『按 `Asia/Shanghai` 解释』相反」。
+- **复核**：那个「实测」测的是**裸字面量**（`'2026-12-04 20:00:00'::timestamptz` 在 UTC session 下偏 8 小时），只影响手工 SQL 维护。应用层没有 bug —— 唯一写入方是 `publish_time: () => 'NOW()'`，`NOW()` 与列值都是绝对时刻，不存在错位。
+- **用户裁决**：**按天**。公告的发布与过期是日历概念，不是时刻。
+- **落地**（ADR 0003）：
+  - `kh_announcement.publish_time` / `expire_time` → `DATE`（取 Asia/Shanghai 的日历日）
+  - 判据 `expire_time >= 业务今天`（含等号，语义是「最后有效的那一天」）、`publish_time <= 业务今天`
+  - 新增 `src/common/utils/business-date.ts`：`BUSINESS_TODAY_SQL` = `(NOW() AT TIME ZONE 'Asia/Shanghai')::date`，**不用 `CURRENT_DATE`**（那是 UTC 的今天，差 8 小时）
+  - 新增 `src/common/pg-types.ts`：`date` 列读成 `'YYYY-MM-DD'` 字符串，不读成本地零点的 `Date`（否则「哪一天」会绑到进程时区）
+  - 前端：公告的 `publishTime` / `expireTime` 原样透传，不再 `new Date().toISOString()`
+  - **`kh_document.publish_time` 不动**：它是审计时刻（界面显示到秒），与公告的同名列同名不同义
+- **实测边界**（真实库 + HTTP）：`expire=今天` 可见 ✓ / `expire=昨天` 消失 ✓ / `expire=明天` 可见 ✓ / `publish=明天` 不可见 ✓；新建公告落 `2026-12-04` 且列类型 `date` ✓
+- **回归保护**：`src/announcement/announcement.date-semantics.spec.ts`（6 条）用源码断言钉死「不许 `CURRENT_DATE` / 裸 `NOW()` 比较 / `expire_time > 今天`」
 
 ### 6.3 同名不同 type 是否合并 `🚫 暂不处理`
 
