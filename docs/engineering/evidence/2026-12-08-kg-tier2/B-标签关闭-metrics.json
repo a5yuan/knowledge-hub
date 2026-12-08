@@ -1,0 +1,23 @@
+{
+  "tag": "B-标签关闭",
+  "baseHeapMB": 9.5,
+  "heapSamples": [
+    26.1,
+    25.2,
+    26.3,
+    15,
+    14.9,
+    14.9
+  ],
+  "usedMB": 14.9,
+  "netHeapMB": 5.4,
+  "loadMs": 2417,
+  "readyMs": 4600,
+  "totalMB": 46.6,
+  "domNodes": 681,
+  "canvases": 2,
+  "canvasPixels": 872340,
+  "avgFrameMs": 16.4,
+  "p95FrameMs": 17.9,
+  "fps": 61.1
+}

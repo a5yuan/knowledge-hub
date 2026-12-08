@@ -1,0 +1,23 @@
+{
+  "tag": "A-original",
+  "baseHeapMB": 9.5,
+  "heapSamples": [
+    21.9,
+    20.4,
+    20.4,
+    15,
+    15,
+    15
+  ],
+  "usedMB": 15,
+  "netHeapMB": 5.5,
+  "loadMs": 2243,
+  "readyMs": 3791,
+  "totalMB": 35.3,
+  "domNodes": 681,
+  "canvases": 2,
+  "canvasPixels": 872340,
+  "avgFrameMs": 16.8,
+  "p95FrameMs": 20.1,
+  "fps": 59.7
+}

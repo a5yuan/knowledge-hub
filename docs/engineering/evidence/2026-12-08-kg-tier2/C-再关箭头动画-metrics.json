@@ -1,0 +1,23 @@
+{
+  "tag": "C-再关箭头动画",
+  "baseHeapMB": 9.5,
+  "heapSamples": [
+    13.3,
+    13.3,
+    13.3,
+    13.3,
+    13.3,
+    13.3
+  ],
+  "usedMB": 13.3,
+  "netHeapMB": 3.8,
+  "loadMs": 2215,
+  "readyMs": 6164,
+  "totalMB": 16.8,
+  "domNodes": 681,
+  "canvases": 2,
+  "canvasPixels": 872340,
+  "avgFrameMs": 16.4,
+  "p95FrameMs": 17.2,
+  "fps": 61.1
+}
