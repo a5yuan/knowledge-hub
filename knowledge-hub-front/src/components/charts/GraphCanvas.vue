@@ -80,6 +80,13 @@ const graphOption = computed<EChartsCoreOption>(() => ({
         ? { repulsion: 220, edgeLength: [40, 90], gravity: 0.08 }
         : { repulsion: 150, edgeLength: [40, 110], gravity: 0.06 },
       categories: GRAPH_CATEGORIES.map((c) => ({ name: c.name, itemStyle: { color: palette.value[c.chartKey] } })),
+      /**
+       * 文档节点常显名称，实体节点只在悬停时显示（见下方 label.show）。
+       *
+       * 文档节点只有个位数（当前 7 个），它们是「这张图在说什么」的锚点，
+       * 关掉之后画布就只剩一堆没有语义的点，观感反而更差。实体有 250+，
+       * 常显标签会互相压成一团 —— 本来也读不出来。
+       */
       data: props.nodes.map((n) => ({
         id: n.id,
         name: n.name,
@@ -87,6 +94,7 @@ const graphOption = computed<EChartsCoreOption>(() => ({
         kind: n.kind,
         entityType: n.entityType,
         symbolSize: n.kind === 'document' ? 30 : props.mini ? 12 : 16,
+        ...(n.kind === 'document' ? { label: { show: true } } : {}),
       })),
       links: props.edges.map((e) => ({
         source: e.source,
@@ -99,8 +107,28 @@ const graphOption = computed<EChartsCoreOption>(() => ({
       })),
       edgeSymbol: ['none', 'arrow'],
       edgeSymbolSize: 7,
-      label: { show: true, position: 'right', fontSize: props.mini ? 10 : 11, color: palette.value.label },
-      emphasis: { focus: 'adjacency', lineStyle: { width: 3 } },
+      /**
+       * 标签默认**不显示**。
+       *
+       * 为什么：250+ 个实体每个挂一个文本元素，要测量、排版、绘制 —— 这是本页
+       * 最大的开销之一；而这些标签在 1600px 的画布上本来就重叠得读不出来，
+       * 「全显示」等于「全看不清」。改成悬停才显示，信息没少，成本掉一个量级。
+       *
+       * 文档节点例外，在 data 里单独开了 `label.show`（见上方注释）。
+       * 小图模式（props.mini，AI 回答里的图谱卡）节点少，保持常显。
+       */
+      label: {
+        show: props.mini,
+        position: 'right',
+        fontSize: props.mini ? 10 : 11,
+        color: palette.value.label,
+      },
+      emphasis: {
+        focus: 'adjacency',
+        // 悬停：高亮相邻节点 + 把这一条的名称显示出来
+        label: { show: true, fontWeight: 600 },
+        lineStyle: { width: 3 },
+      },
       left: 10,
       right: 10,
       top: props.mini ? 10 : 20,

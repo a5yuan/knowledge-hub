@@ -1,0 +1,23 @@
+{
+  "tag": "after",
+  "baseHeapMB": 9.5,
+  "netHeapMB": 14.9,
+  "loadMs": 3333,
+  "usedMB": 24.4,
+  "totalMB": 40.3,
+  "domNodes": 681,
+  "canvases": [
+    {
+      "w": 1050,
+      "h": 762
+    },
+    {
+      "w": 258,
+      "h": 280
+    }
+  ],
+  "canvasPixels": 872340,
+  "avgFrameMs": 17.3,
+  "p95FrameMs": 36.1,
+  "fps": 57.8
+}

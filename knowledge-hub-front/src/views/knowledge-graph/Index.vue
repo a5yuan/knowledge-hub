@@ -217,7 +217,7 @@ onMounted(async () => {
         <span class="legend-item"><span class="line mentions" />提及</span>
         <span class="legend-item"><span class="line related" />关联</span>
         <span class="legend-item muted"><span class="line note" />标注（预留）</span>
-        <span class="legend-tip">可拖拽节点，滚轮缩放；点击文档节点打开正文</span>
+        <span class="legend-tip">悬停节点显示名称；可拖拽，滚轮缩放；点击文档节点打开正文</span>
       </div>
     </section>
 
