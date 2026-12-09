@@ -137,7 +137,7 @@ export interface DocumentItem {
   zone: DocZone
   folderId: string | null
   ownerId: string
-  /** 二期解析管道入口：Mock 恒有值流转（ADR-0004）；真实列表无 parse_state，仅近期上传行经详情合并获得 */
+  /** 二期解析管道入口（ADR-0004）；列表接口已返回 parse_state，近期上传行仍经详情合并保真 */
   parseStatus?: ParseStatus
   fileSize?: number
   fileUrl?: string

@@ -3,8 +3,9 @@
  * snake_case 红线（ADR-0005）：后端字段名只允许出现在 src/api/adapters/ 内。
  *
  * 已知有损映射（spec §4.4）：visibility=department 读侧永不产生（kh_document 无 visibility 列，
- * 只能由 is_public 反推 company/private —— 见 backend-todo §2.4b）；列表无 parse_state /
- * fileUrl / fileType / ownerName（真实列表不可能项）。
+ * 只能由 is_public 反推 company/private —— 见 backend-todo §2.4b）。
+ * 列表接口现已补 file_type / owner_name / parse_state（原先的「列表不可能项」已不成立）；
+ * fileUrl / fileName 仍只由详情接口提供。
  *
  * ⚠️ `fileSize` 自 20 号工单起**可读**（`kh_document.file_size` 已补），但存量文档为 NULL
  * → 归一成 `undefined`，视图层按 `—` 展示。
@@ -29,6 +30,12 @@ export interface BackendDocument {
   is_public: boolean
   /** 文件体积（字节，pg bigint 出参为字符串）；20 号工单补字段，存量文档与在线文档为 NULL */
   file_size?: string | null
+  /** 列表接口新增：文件扩展名（小写无点），无文件为 null */
+  file_type?: string | null
+  /** 列表接口新增：上传人显示名，作者不存在为 null */
+  owner_name?: string | null
+  /** 列表接口新增：解析状态（列表行来自 Mongo document_content） */
+  parse_state?: 'pending' | 'processing' | 'running' | 'success' | 'failed' | null
   created_at: string
   updated_at: string
   [key: string]: unknown
@@ -67,12 +74,15 @@ export interface BackendReviewRecord {
 }
 
 /** parse_state → 前端 ParseStatus（running→processing、success→done，其余同名） */
-function mapParseState(state: BackendDocumentDetail['parse_state']): ParseStatus | undefined {
+function mapParseState(state: string | null | undefined): ParseStatus | undefined {
   if (!state) return undefined
   if (state === 'running') return 'processing'
   if (state === 'success') return 'done'
-  return state
+  return state as ParseStatus
 }
+
+/** 列表接口 file_type 的已知扩展名（后端已是小写无点扩展名，按此白名单防御未知值） */
+const KNOWN_FILE_TYPES = new Set(['pdf', 'docx', 'doc', 'xlsx', 'xls', 'pptx', 'ppt', 'txt', 'md', 'markdown'])
 
 /** source_file_name 扩展名 → FileType（未知扩展 / 无扩展名返回 undefined） */
 export function fileTypeFromName(name: string | null | undefined): FileType | undefined {
@@ -94,9 +104,12 @@ export function mapDocument(raw: BackendDocument): DocumentItem {
     // 16 号工单：后端 folder_id 可空（NULL = 未归属目录/根目录），原样透传
     folderId: raw.folder_id != null ? String(raw.folder_id) : null,
     ownerId: String(raw.author_id ?? raw.create_by ?? ''),
-    // 真实列表无 parse_state：留空（undefined），仅近期上传行经 mergeDetail 合并，避免「永不停止的轮询」
-    parseStatus: undefined,
+    // 列表接口已返回 parse_state（经 mapParseState 归一）；近期上传行仍用 mergeDetail 合并，
+    // 作为上传当次的保真补丁（recentUploadIds 那套逻辑本轮不动）
+    parseStatus: mapParseState(raw.parse_state),
     type: 'file',
+    // file_type 已是扩展名（md/pdf），不是文件全名，故不能走 fileTypeFromName
+    fileType: raw.file_type && KNOWN_FILE_TYPES.has(raw.file_type) ? (raw.file_type as FileType) : undefined,
     createdAt: new Date(raw.created_at).toISOString(),
     updatedAt: new Date(raw.updated_at).toISOString(),
     archivedAt: raw.status === 3 ? new Date(raw.updated_at).toISOString() : null,
@@ -142,9 +155,9 @@ export function mapDocumentDetail(raw: BackendDocumentDetail): DocumentItem {
   return mergeDetail(mapDocument(raw), raw)
 }
 
-/** 列表行 + ownerName（后端无任何接口返回作者名，spec §4.2 不可能项，恒空串） */
+/** 列表行 + ownerName（列表接口已返回 owner_name；作者不存在时为 null → 空串） */
 export function mapDocumentWithOwner(raw: BackendDocument): DocumentItem & { ownerName: string } {
-  return { ...mapDocument(raw), ownerName: '' }
+  return { ...mapDocument(raw), ownerName: raw.owner_name ?? '' }
 }
 
 /** 前端审核待办行（视图层 camelCase 视图） */
@@ -239,7 +252,8 @@ export function toBackendListQuery(
 }
 
 // ---------- 近期上传 id 集合（解析状态轮询的保真方案，spec 工单 03） ----------
-// 列表不含 parse_state：仅对本集合内的 id 并发拉详情合并状态；完成/失败即出集合，零待解析时零额外请求。
+// 列表现已带 parse_state；本集合仍是上传当次的保真补丁：仅对这些 id 并发拉详情合并状态，
+// 完成/失败即出集合，零待解析时零额外请求。本轮不删除（删除属另一改动，避免回归）。
 
 const recentUploadIds = new Set<string>()
 
