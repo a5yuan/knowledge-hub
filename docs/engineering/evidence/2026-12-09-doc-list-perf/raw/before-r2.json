@@ -1,0 +1,699 @@
+{
+  "label": "before-r2",
+  "base_url": "http://127.0.0.1:3701",
+  "generated_at": "2026-12-09T09:31:16.545Z",
+  "params": {
+    "warmup": 3,
+    "n": 30,
+    "page_sizes": [
+      10,
+      50,
+      100
+    ],
+    "user": "admin"
+  },
+  "meta": {},
+  "pageSizes": {
+    "10": {
+      "summary": {
+        "count": 30,
+        "min": 12.03,
+        "median": 14.74,
+        "p95": 21.98,
+        "max": 24.76,
+        "avg": 15.5,
+        "body_bytes_median": 8247,
+        "items_median": 10,
+        "statuses": [
+          200
+        ]
+      },
+      "samples": [
+        {
+          "ms": 14.543600000000026,
+          "status": 200,
+          "bytes": 8247,
+          "meta": null,
+          "itemCount": 10
+        },
+        {
+          "ms": 14.598700000000008,
+          "status": 200,
+          "bytes": 8247,
+          "meta": null,
+          "itemCount": 10
+        },
+        {
+          "ms": 15.250699999999995,
+          "status": 200,
+          "bytes": 8247,
+          "meta": null,
+          "itemCount": 10
+        },
+        {
+          "ms": 15.34190000000001,
+          "status": 200,
+          "bytes": 8247,
+          "meta": null,
+          "itemCount": 10
+        },
+        {
+          "ms": 20.146499999999946,
+          "status": 200,
+          "bytes": 8247,
+          "meta": null,
+          "itemCount": 10
+        },
+        {
+          "ms": 15.59680000000003,
+          "status": 200,
+          "bytes": 8247,
+          "meta": null,
+          "itemCount": 10
+        },
+        {
+          "ms": 13.537800000000061,
+          "status": 200,
+          "bytes": 8247,
+          "meta": null,
+          "itemCount": 10
+        },
+        {
+          "ms": 12.262900000000059,
+          "status": 200,
+          "bytes": 8247,
+          "meta": null,
+          "itemCount": 10
+        },
+        {
+          "ms": 12.944900000000075,
+          "status": 200,
+          "bytes": 8247,
+          "meta": null,
+          "itemCount": 10
+        },
+        {
+          "ms": 12.680700000000002,
+          "status": 200,
+          "bytes": 8247,
+          "meta": null,
+          "itemCount": 10
+        },
+        {
+          "ms": 13.788700000000063,
+          "status": 200,
+          "bytes": 8247,
+          "meta": null,
+          "itemCount": 10
+        },
+        {
+          "ms": 12.030999999999949,
+          "status": 200,
+          "bytes": 8247,
+          "meta": null,
+          "itemCount": 10
+        },
+        {
+          "ms": 14.874300000000062,
+          "status": 200,
+          "bytes": 8247,
+          "meta": null,
+          "itemCount": 10
+        },
+        {
+          "ms": 13.605799999999931,
+          "status": 200,
+          "bytes": 8247,
+          "meta": null,
+          "itemCount": 10
+        },
+        {
+          "ms": 14.580500000000029,
+          "status": 200,
+          "bytes": 8247,
+          "meta": null,
+          "itemCount": 10
+        },
+        {
+          "ms": 13.071199999999976,
+          "status": 200,
+          "bytes": 8247,
+          "meta": null,
+          "itemCount": 10
+        },
+        {
+          "ms": 14.447100000000091,
+          "status": 200,
+          "bytes": 8247,
+          "meta": null,
+          "itemCount": 10
+        },
+        {
+          "ms": 14.211199999999963,
+          "status": 200,
+          "bytes": 8247,
+          "meta": null,
+          "itemCount": 10
+        },
+        {
+          "ms": 13.52150000000006,
+          "status": 200,
+          "bytes": 8247,
+          "meta": null,
+          "itemCount": 10
+        },
+        {
+          "ms": 14.337099999999964,
+          "status": 200,
+          "bytes": 8247,
+          "meta": null,
+          "itemCount": 10
+        },
+        {
+          "ms": 16.239799999999946,
+          "status": 200,
+          "bytes": 8247,
+          "meta": null,
+          "itemCount": 10
+        },
+        {
+          "ms": 16.04849999999999,
+          "status": 200,
+          "bytes": 8247,
+          "meta": null,
+          "itemCount": 10
+        },
+        {
+          "ms": 16.740499999999997,
+          "status": 200,
+          "bytes": 8247,
+          "meta": null,
+          "itemCount": 10
+        },
+        {
+          "ms": 23.476200000000063,
+          "status": 200,
+          "bytes": 8247,
+          "meta": null,
+          "itemCount": 10
+        },
+        {
+          "ms": 24.76299999999992,
+          "status": 200,
+          "bytes": 8247,
+          "meta": null,
+          "itemCount": 10
+        },
+        {
+          "ms": 18.481899999999996,
+          "status": 200,
+          "bytes": 8247,
+          "meta": null,
+          "itemCount": 10
+        },
+        {
+          "ms": 15.737600000000043,
+          "status": 200,
+          "bytes": 8247,
+          "meta": null,
+          "itemCount": 10
+        },
+        {
+          "ms": 15.197199999999953,
+          "status": 200,
+          "bytes": 8247,
+          "meta": null,
+          "itemCount": 10
+        },
+        {
+          "ms": 16.76299999999992,
+          "status": 200,
+          "bytes": 8247,
+          "meta": null,
+          "itemCount": 10
+        },
+        {
+          "ms": 16.036199999999894,
+          "status": 200,
+          "bytes": 8247,
+          "meta": null,
+          "itemCount": 10
+        }
+      ]
+    },
+    "50": {
+      "summary": {
+        "count": 30,
+        "min": 13.67,
+        "median": 17.7,
+        "p95": 23.56,
+        "max": 25.39,
+        "avg": 17.87,
+        "body_bytes_median": 13598,
+        "items_median": 16,
+        "statuses": [
+          200
+        ]
+      },
+      "samples": [
+        {
+          "ms": 18.1712,
+          "status": 200,
+          "bytes": 13598,
+          "meta": null,
+          "itemCount": 16
+        },
+        {
+          "ms": 16.55729999999994,
+          "status": 200,
+          "bytes": 13598,
+          "meta": null,
+          "itemCount": 16
+        },
+        {
+          "ms": 14.233299999999986,
+          "status": 200,
+          "bytes": 13598,
+          "meta": null,
+          "itemCount": 16
+        },
+        {
+          "ms": 17.859899999999925,
+          "status": 200,
+          "bytes": 13598,
+          "meta": null,
+          "itemCount": 16
+        },
+        {
+          "ms": 19.233799999999974,
+          "status": 200,
+          "bytes": 13598,
+          "meta": null,
+          "itemCount": 16
+        },
+        {
+          "ms": 22.589100000000144,
+          "status": 200,
+          "bytes": 13598,
+          "meta": null,
+          "itemCount": 16
+        },
+        {
+          "ms": 19.680700000000115,
+          "status": 200,
+          "bytes": 13598,
+          "meta": null,
+          "itemCount": 16
+        },
+        {
+          "ms": 19.944600000000037,
+          "status": 200,
+          "bytes": 13598,
+          "meta": null,
+          "itemCount": 16
+        },
+        {
+          "ms": 20.202800000000025,
+          "status": 200,
+          "bytes": 13598,
+          "meta": null,
+          "itemCount": 16
+        },
+        {
+          "ms": 24.1090999999999,
+          "status": 200,
+          "bytes": 13598,
+          "meta": null,
+          "itemCount": 16
+        },
+        {
+          "ms": 18.794600000000173,
+          "status": 200,
+          "bytes": 13598,
+          "meta": null,
+          "itemCount": 16
+        },
+        {
+          "ms": 18.107200000000148,
+          "status": 200,
+          "bytes": 13598,
+          "meta": null,
+          "itemCount": 16
+        },
+        {
+          "ms": 17.530599999999822,
+          "status": 200,
+          "bytes": 13598,
+          "meta": null,
+          "itemCount": 16
+        },
+        {
+          "ms": 18.079700000000003,
+          "status": 200,
+          "bytes": 13598,
+          "meta": null,
+          "itemCount": 16
+        },
+        {
+          "ms": 19.53430000000003,
+          "status": 200,
+          "bytes": 13598,
+          "meta": null,
+          "itemCount": 16
+        },
+        {
+          "ms": 14.86700000000019,
+          "status": 200,
+          "bytes": 13598,
+          "meta": null,
+          "itemCount": 16
+        },
+        {
+          "ms": 15.37889999999993,
+          "status": 200,
+          "bytes": 13598,
+          "meta": null,
+          "itemCount": 16
+        },
+        {
+          "ms": 13.667900000000145,
+          "status": 200,
+          "bytes": 13598,
+          "meta": null,
+          "itemCount": 16
+        },
+        {
+          "ms": 14.541299999999865,
+          "status": 200,
+          "bytes": 13598,
+          "meta": null,
+          "itemCount": 16
+        },
+        {
+          "ms": 15.525100000000066,
+          "status": 200,
+          "bytes": 13598,
+          "meta": null,
+          "itemCount": 16
+        },
+        {
+          "ms": 14.832799999999907,
+          "status": 200,
+          "bytes": 13598,
+          "meta": null,
+          "itemCount": 16
+        },
+        {
+          "ms": 16.30970000000002,
+          "status": 200,
+          "bytes": 13598,
+          "meta": null,
+          "itemCount": 16
+        },
+        {
+          "ms": 15.712399999999889,
+          "status": 200,
+          "bytes": 13598,
+          "meta": null,
+          "itemCount": 16
+        },
+        {
+          "ms": 16.72510000000011,
+          "status": 200,
+          "bytes": 13598,
+          "meta": null,
+          "itemCount": 16
+        },
+        {
+          "ms": 19.432800000000043,
+          "status": 200,
+          "bytes": 13598,
+          "meta": null,
+          "itemCount": 16
+        },
+        {
+          "ms": 22.89319999999998,
+          "status": 200,
+          "bytes": 13598,
+          "meta": null,
+          "itemCount": 16
+        },
+        {
+          "ms": 25.385700000000043,
+          "status": 200,
+          "bytes": 13598,
+          "meta": null,
+          "itemCount": 16
+        },
+        {
+          "ms": 15.925500000000056,
+          "status": 200,
+          "bytes": 13598,
+          "meta": null,
+          "itemCount": 16
+        },
+        {
+          "ms": 16.074699999999893,
+          "status": 200,
+          "bytes": 13598,
+          "meta": null,
+          "itemCount": 16
+        },
+        {
+          "ms": 14.323300000000017,
+          "status": 200,
+          "bytes": 13598,
+          "meta": null,
+          "itemCount": 16
+        }
+      ]
+    },
+    "100": {
+      "summary": {
+        "count": 30,
+        "min": 10.21,
+        "median": 12.84,
+        "p95": 16.38,
+        "max": 17.1,
+        "avg": 12.95,
+        "body_bytes_median": 13599,
+        "items_median": 16,
+        "statuses": [
+          200
+        ]
+      },
+      "samples": [
+        {
+          "ms": 13.187000000000126,
+          "status": 200,
+          "bytes": 13599,
+          "meta": null,
+          "itemCount": 16
+        },
+        {
+          "ms": 13.554699999999912,
+          "status": 200,
+          "bytes": 13599,
+          "meta": null,
+          "itemCount": 16
+        },
+        {
+          "ms": 13.00279999999998,
+          "status": 200,
+          "bytes": 13599,
+          "meta": null,
+          "itemCount": 16
+        },
+        {
+          "ms": 12.986299999999801,
+          "status": 200,
+          "bytes": 13599,
+          "meta": null,
+          "itemCount": 16
+        },
+        {
+          "ms": 12.71589999999992,
+          "status": 200,
+          "bytes": 13599,
+          "meta": null,
+          "itemCount": 16
+        },
+        {
+          "ms": 13.43119999999999,
+          "status": 200,
+          "bytes": 13599,
+          "meta": null,
+          "itemCount": 16
+        },
+        {
+          "ms": 14.96309999999994,
+          "status": 200,
+          "bytes": 13599,
+          "meta": null,
+          "itemCount": 16
+        },
+        {
+          "ms": 14.37259999999992,
+          "status": 200,
+          "bytes": 13599,
+          "meta": null,
+          "itemCount": 16
+        },
+        {
+          "ms": 13.94230000000016,
+          "status": 200,
+          "bytes": 13599,
+          "meta": null,
+          "itemCount": 16
+        },
+        {
+          "ms": 12.96510000000012,
+          "status": 200,
+          "bytes": 13599,
+          "meta": null,
+          "itemCount": 16
+        },
+        {
+          "ms": 13.798700000000053,
+          "status": 200,
+          "bytes": 13599,
+          "meta": null,
+          "itemCount": 16
+        },
+        {
+          "ms": 11.537900000000036,
+          "status": 200,
+          "bytes": 13599,
+          "meta": null,
+          "itemCount": 16
+        },
+        {
+          "ms": 10.232700000000023,
+          "status": 200,
+          "bytes": 13599,
+          "meta": null,
+          "itemCount": 16
+        },
+        {
+          "ms": 10.269199999999955,
+          "status": 200,
+          "bytes": 13599,
+          "meta": null,
+          "itemCount": 16
+        },
+        {
+          "ms": 12.54139999999984,
+          "status": 200,
+          "bytes": 13599,
+          "meta": null,
+          "itemCount": 16
+        },
+        {
+          "ms": 11.481300000000147,
+          "status": 200,
+          "bytes": 13599,
+          "meta": null,
+          "itemCount": 16
+        },
+        {
+          "ms": 11.17879999999991,
+          "status": 200,
+          "bytes": 13599,
+          "meta": null,
+          "itemCount": 16
+        },
+        {
+          "ms": 10.207599999999957,
+          "status": 200,
+          "bytes": 13599,
+          "meta": null,
+          "itemCount": 16
+        },
+        {
+          "ms": 11.873600000000124,
+          "status": 200,
+          "bytes": 13599,
+          "meta": null,
+          "itemCount": 16
+        },
+        {
+          "ms": 16.702600000000075,
+          "status": 200,
+          "bytes": 13599,
+          "meta": null,
+          "itemCount": 16
+        },
+        {
+          "ms": 17.098199999999906,
+          "status": 200,
+          "bytes": 13599,
+          "meta": null,
+          "itemCount": 16
+        },
+        {
+          "ms": 15.663900000000012,
+          "status": 200,
+          "bytes": 13599,
+          "meta": null,
+          "itemCount": 16
+        },
+        {
+          "ms": 15.451399999999921,
+          "status": 200,
+          "bytes": 13599,
+          "meta": null,
+          "itemCount": 16
+        },
+        {
+          "ms": 15.994799999999941,
+          "status": 200,
+          "bytes": 13599,
+          "meta": null,
+          "itemCount": 16
+        },
+        {
+          "ms": 12.611099999999851,
+          "status": 200,
+          "bytes": 13599,
+          "meta": null,
+          "itemCount": 16
+        },
+        {
+          "ms": 12.35609999999997,
+          "status": 200,
+          "bytes": 13599,
+          "meta": null,
+          "itemCount": 16
+        },
+        {
+          "ms": 11.931900000000041,
+          "status": 200,
+          "bytes": 13599,
+          "meta": null,
+          "itemCount": 16
+        },
+        {
+          "ms": 10.40449999999987,
+          "status": 200,
+          "bytes": 13599,
+          "meta": null,
+          "itemCount": 16
+        },
+        {
+          "ms": 11.567000000000007,
+          "status": 200,
+          "bytes": 13599,
+          "meta": null,
+          "itemCount": 16
+        },
+        {
+          "ms": 10.497100000000046,
+          "status": 200,
+          "bytes": 13599,
+          "meta": null,
+          "itemCount": 16
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,1078 @@
+{
+  "label": "after",
+  "base_url": "http://127.0.0.1:3702",
+  "generated_at": "2026-12-09T09:29:09.052Z",
+  "params": {
+    "warmup": 3,
+    "n": 30,
+    "page_sizes": [
+      10,
+      50,
+      100
+    ],
+    "user": "admin"
+  },
+  "meta": {},
+  "pageSizes": {
+    "10": {
+      "summary": {
+        "count": 30,
+        "min": 13.64,
+        "median": 17.66,
+        "p95": 22.16,
+        "max": 24.15,
+        "avg": 17.83,
+        "body_bytes_median": 8980,
+        "items_median": 10,
+        "statuses": [
+          200
+        ],
+        "mongoQueryMs_median": 2.93,
+        "userJoinMs_median": 2.29
+      },
+      "samples": [
+        {
+          "ms": 22.092100000000016,
+          "status": 200,
+          "bytes": 8980,
+          "meta": {
+            "mongoQueryMs": 3.08,
+            "userJoinMs": 2.52
+          },
+          "itemCount": 10
+        },
+        {
+          "ms": 20.419699999999978,
+          "status": 200,
+          "bytes": 8979,
+          "meta": {
+            "mongoQueryMs": 3.3,
+            "userJoinMs": 2.52
+          },
+          "itemCount": 10
+        },
+        {
+          "ms": 22.211900000000014,
+          "status": 200,
+          "bytes": 8980,
+          "meta": {
+            "mongoQueryMs": 3.53,
+            "userJoinMs": 2.86
+          },
+          "itemCount": 10
+        },
+        {
+          "ms": 17.794600000000003,
+          "status": 200,
+          "bytes": 8980,
+          "meta": {
+            "mongoQueryMs": 2.63,
+            "userJoinMs": 1.95
+          },
+          "itemCount": 10
+        },
+        {
+          "ms": 19.222800000000007,
+          "status": 200,
+          "bytes": 8980,
+          "meta": {
+            "mongoQueryMs": 2.43,
+            "userJoinMs": 1.92
+          },
+          "itemCount": 10
+        },
+        {
+          "ms": 15.722499999999968,
+          "status": 200,
+          "bytes": 8980,
+          "meta": {
+            "mongoQueryMs": 2.34,
+            "userJoinMs": 1.82
+          },
+          "itemCount": 10
+        },
+        {
+          "ms": 16.321399999999983,
+          "status": 200,
+          "bytes": 8979,
+          "meta": {
+            "mongoQueryMs": 2.7,
+            "userJoinMs": 2.22
+          },
+          "itemCount": 10
+        },
+        {
+          "ms": 15.26769999999999,
+          "status": 200,
+          "bytes": 8980,
+          "meta": {
+            "mongoQueryMs": 2.69,
+            "userJoinMs": 2.09
+          },
+          "itemCount": 10
+        },
+        {
+          "ms": 16.21769999999998,
+          "status": 200,
+          "bytes": 8980,
+          "meta": {
+            "mongoQueryMs": 3.13,
+            "userJoinMs": 2.54
+          },
+          "itemCount": 10
+        },
+        {
+          "ms": 16.638000000000034,
+          "status": 200,
+          "bytes": 8980,
+          "meta": {
+            "mongoQueryMs": 2.84,
+            "userJoinMs": 3.05
+          },
+          "itemCount": 10
+        },
+        {
+          "ms": 15.840900000000033,
+          "status": 200,
+          "bytes": 8979,
+          "meta": {
+            "mongoQueryMs": 2.6,
+            "userJoinMs": 2.16
+          },
+          "itemCount": 10
+        },
+        {
+          "ms": 16.302900000000022,
+          "status": 200,
+          "bytes": 8980,
+          "meta": {
+            "mongoQueryMs": 2.77,
+            "userJoinMs": 2.16
+          },
+          "itemCount": 10
+        },
+        {
+          "ms": 19.44380000000001,
+          "status": 200,
+          "bytes": 8980,
+          "meta": {
+            "mongoQueryMs": 3.12,
+            "userJoinMs": 2.32
+          },
+          "itemCount": 10
+        },
+        {
+          "ms": 20.292800000000057,
+          "status": 200,
+          "bytes": 8980,
+          "meta": {
+            "mongoQueryMs": 3.64,
+            "userJoinMs": 2.83
+          },
+          "itemCount": 10
+        },
+        {
+          "ms": 18.439300000000003,
+          "status": 200,
+          "bytes": 8980,
+          "meta": {
+            "mongoQueryMs": 3.43,
+            "userJoinMs": 2.78
+          },
+          "itemCount": 10
+        },
+        {
+          "ms": 18.044700000000034,
+          "status": 200,
+          "bytes": 8980,
+          "meta": {
+            "mongoQueryMs": 2.88,
+            "userJoinMs": 2.13
+          },
+          "itemCount": 10
+        },
+        {
+          "ms": 18.23569999999995,
+          "status": 200,
+          "bytes": 8980,
+          "meta": {
+            "mongoQueryMs": 3.38,
+            "userJoinMs": 2.67
+          },
+          "itemCount": 10
+        },
+        {
+          "ms": 17.51769999999999,
+          "status": 200,
+          "bytes": 8980,
+          "meta": {
+            "mongoQueryMs": 3.15,
+            "userJoinMs": 2.26
+          },
+          "itemCount": 10
+        },
+        {
+          "ms": 15.984100000000012,
+          "status": 200,
+          "bytes": 8980,
+          "meta": {
+            "mongoQueryMs": 2.48,
+            "userJoinMs": 1.87
+          },
+          "itemCount": 10
+        },
+        {
+          "ms": 14.913800000000037,
+          "status": 200,
+          "bytes": 8980,
+          "meta": {
+            "mongoQueryMs": 2.33,
+            "userJoinMs": 1.86
+          },
+          "itemCount": 10
+        },
+        {
+          "ms": 14.162000000000035,
+          "status": 200,
+          "bytes": 8980,
+          "meta": {
+            "mongoQueryMs": 2.19,
+            "userJoinMs": 1.69
+          },
+          "itemCount": 10
+        },
+        {
+          "ms": 15.507900000000063,
+          "status": 200,
+          "bytes": 8980,
+          "meta": {
+            "mongoQueryMs": 2.48,
+            "userJoinMs": 1.79
+          },
+          "itemCount": 10
+        },
+        {
+          "ms": 14.865799999999922,
+          "status": 200,
+          "bytes": 8980,
+          "meta": {
+            "mongoQueryMs": 2.58,
+            "userJoinMs": 2.07
+          },
+          "itemCount": 10
+        },
+        {
+          "ms": 13.642799999999966,
+          "status": 200,
+          "bytes": 8980,
+          "meta": {
+            "mongoQueryMs": 2.42,
+            "userJoinMs": 1.81
+          },
+          "itemCount": 10
+        },
+        {
+          "ms": 17.394699999999943,
+          "status": 200,
+          "bytes": 8980,
+          "meta": {
+            "mongoQueryMs": 3.08,
+            "userJoinMs": 2.35
+          },
+          "itemCount": 10
+        },
+        {
+          "ms": 18.321899999999914,
+          "status": 200,
+          "bytes": 8980,
+          "meta": {
+            "mongoQueryMs": 3.08,
+            "userJoinMs": 2.33
+          },
+          "itemCount": 10
+        },
+        {
+          "ms": 18.27419999999995,
+          "status": 200,
+          "bytes": 8980,
+          "meta": {
+            "mongoQueryMs": 2.98,
+            "userJoinMs": 2.36
+          },
+          "itemCount": 10
+        },
+        {
+          "ms": 20.441599999999994,
+          "status": 200,
+          "bytes": 8979,
+          "meta": {
+            "mongoQueryMs": 3.66,
+            "userJoinMs": 2.9
+          },
+          "itemCount": 10
+        },
+        {
+          "ms": 21.18119999999999,
+          "status": 200,
+          "bytes": 8980,
+          "meta": {
+            "mongoQueryMs": 4.27,
+            "userJoinMs": 3.37
+          },
+          "itemCount": 10
+        },
+        {
+          "ms": 24.150600000000054,
+          "status": 200,
+          "bytes": 8980,
+          "meta": {
+            "mongoQueryMs": 4.01,
+            "userJoinMs": 3.14
+          },
+          "itemCount": 10
+        }
+      ]
+    },
+    "50": {
+      "summary": {
+        "count": 30,
+        "min": 13.72,
+        "median": 15.82,
+        "p95": 20.51,
+        "max": 22.28,
+        "avg": 16.44,
+        "body_bytes_median": 14741,
+        "items_median": 16,
+        "statuses": [
+          200
+        ],
+        "mongoQueryMs_median": 2.9,
+        "userJoinMs_median": 2.2
+      },
+      "samples": [
+        {
+          "ms": 20.73790000000008,
+          "status": 200,
+          "bytes": 14741,
+          "meta": {
+            "mongoQueryMs": 3.42,
+            "userJoinMs": 2.62
+          },
+          "itemCount": 16
+        },
+        {
+          "ms": 22.28219999999999,
+          "status": 200,
+          "bytes": 14740,
+          "meta": {
+            "mongoQueryMs": 3.95,
+            "userJoinMs": 2.9
+          },
+          "itemCount": 16
+        },
+        {
+          "ms": 18.130300000000034,
+          "status": 200,
+          "bytes": 14741,
+          "meta": {
+            "mongoQueryMs": 3.16,
+            "userJoinMs": 2.42
+          },
+          "itemCount": 16
+        },
+        {
+          "ms": 16.852800000000002,
+          "status": 200,
+          "bytes": 14741,
+          "meta": {
+            "mongoQueryMs": 2.96,
+            "userJoinMs": 2.37
+          },
+          "itemCount": 16
+        },
+        {
+          "ms": 16.7971,
+          "status": 200,
+          "bytes": 14741,
+          "meta": {
+            "mongoQueryMs": 3.05,
+            "userJoinMs": 2.31
+          },
+          "itemCount": 16
+        },
+        {
+          "ms": 16.468999999999937,
+          "status": 200,
+          "bytes": 14740,
+          "meta": {
+            "mongoQueryMs": 2.7,
+            "userJoinMs": 2.01
+          },
+          "itemCount": 16
+        },
+        {
+          "ms": 13.72479999999996,
+          "status": 200,
+          "bytes": 14741,
+          "meta": {
+            "mongoQueryMs": 2.32,
+            "userJoinMs": 1.73
+          },
+          "itemCount": 16
+        },
+        {
+          "ms": 13.878900000000044,
+          "status": 200,
+          "bytes": 14741,
+          "meta": {
+            "mongoQueryMs": 2.64,
+            "userJoinMs": 2.11
+          },
+          "itemCount": 16
+        },
+        {
+          "ms": 17.57249999999999,
+          "status": 200,
+          "bytes": 14741,
+          "meta": {
+            "mongoQueryMs": 3.07,
+            "userJoinMs": 2.18
+          },
+          "itemCount": 16
+        },
+        {
+          "ms": 15.877999999999929,
+          "status": 200,
+          "bytes": 14741,
+          "meta": {
+            "mongoQueryMs": 2.83,
+            "userJoinMs": 2.13
+          },
+          "itemCount": 16
+        },
+        {
+          "ms": 15.367500000000064,
+          "status": 200,
+          "bytes": 14740,
+          "meta": {
+            "mongoQueryMs": 2.7,
+            "userJoinMs": 1.94
+          },
+          "itemCount": 16
+        },
+        {
+          "ms": 15.30359999999996,
+          "status": 200,
+          "bytes": 14741,
+          "meta": {
+            "mongoQueryMs": 2.62,
+            "userJoinMs": 1.99
+          },
+          "itemCount": 16
+        },
+        {
+          "ms": 15.76649999999995,
+          "status": 200,
+          "bytes": 14740,
+          "meta": {
+            "mongoQueryMs": 2.91,
+            "userJoinMs": 2.4
+          },
+          "itemCount": 16
+        },
+        {
+          "ms": 15.207100000000082,
+          "status": 200,
+          "bytes": 14740,
+          "meta": {
+            "mongoQueryMs": 2.73,
+            "userJoinMs": 2.1
+          },
+          "itemCount": 16
+        },
+        {
+          "ms": 14.817900000000009,
+          "status": 200,
+          "bytes": 14741,
+          "meta": {
+            "mongoQueryMs": 3.08,
+            "userJoinMs": 2.35
+          },
+          "itemCount": 16
+        },
+        {
+          "ms": 14.974199999999882,
+          "status": 200,
+          "bytes": 14741,
+          "meta": {
+            "mongoQueryMs": 2.55,
+            "userJoinMs": 1.84
+          },
+          "itemCount": 16
+        },
+        {
+          "ms": 14.19010000000003,
+          "status": 200,
+          "bytes": 14741,
+          "meta": {
+            "mongoQueryMs": 2.54,
+            "userJoinMs": 1.92
+          },
+          "itemCount": 16
+        },
+        {
+          "ms": 15.762500000000045,
+          "status": 200,
+          "bytes": 14741,
+          "meta": {
+            "mongoQueryMs": 3.18,
+            "userJoinMs": 2.47
+          },
+          "itemCount": 16
+        },
+        {
+          "ms": 15.169100000000071,
+          "status": 200,
+          "bytes": 14741,
+          "meta": {
+            "mongoQueryMs": 2.85,
+            "userJoinMs": 2.13
+          },
+          "itemCount": 16
+        },
+        {
+          "ms": 14.916500000000042,
+          "status": 200,
+          "bytes": 14741,
+          "meta": {
+            "mongoQueryMs": 2.59,
+            "userJoinMs": 1.97
+          },
+          "itemCount": 16
+        },
+        {
+          "ms": 15.548199999999952,
+          "status": 200,
+          "bytes": 14741,
+          "meta": {
+            "mongoQueryMs": 3.06,
+            "userJoinMs": 2.14
+          },
+          "itemCount": 16
+        },
+        {
+          "ms": 16.09400000000005,
+          "status": 200,
+          "bytes": 14741,
+          "meta": {
+            "mongoQueryMs": 3.08,
+            "userJoinMs": 2.28
+          },
+          "itemCount": 16
+        },
+        {
+          "ms": 17.014400000000023,
+          "status": 200,
+          "bytes": 14741,
+          "meta": {
+            "mongoQueryMs": 3.64,
+            "userJoinMs": 2.45
+          },
+          "itemCount": 16
+        },
+        {
+          "ms": 16.655500000000075,
+          "status": 200,
+          "bytes": 14741,
+          "meta": {
+            "mongoQueryMs": 2.95,
+            "userJoinMs": 2.43
+          },
+          "itemCount": 16
+        },
+        {
+          "ms": 16.230800000000045,
+          "status": 200,
+          "bytes": 14741,
+          "meta": {
+            "mongoQueryMs": 2.59,
+            "userJoinMs": 2.07
+          },
+          "itemCount": 16
+        },
+        {
+          "ms": 15.756900000000087,
+          "status": 200,
+          "bytes": 14741,
+          "meta": {
+            "mongoQueryMs": 2.75,
+            "userJoinMs": 2.89
+          },
+          "itemCount": 16
+        },
+        {
+          "ms": 20.22349999999983,
+          "status": 200,
+          "bytes": 14741,
+          "meta": {
+            "mongoQueryMs": 3.71,
+            "userJoinMs": 3.08
+          },
+          "itemCount": 16
+        },
+        {
+          "ms": 15.710800000000063,
+          "status": 200,
+          "bytes": 14741,
+          "meta": {
+            "mongoQueryMs": 2.98,
+            "userJoinMs": 2.31
+          },
+          "itemCount": 16
+        },
+        {
+          "ms": 17.687399999999798,
+          "status": 200,
+          "bytes": 14741,
+          "meta": {
+            "mongoQueryMs": 2.78,
+            "userJoinMs": 2.22
+          },
+          "itemCount": 16
+        },
+        {
+          "ms": 18.372100000000046,
+          "status": 200,
+          "bytes": 14741,
+          "meta": {
+            "mongoQueryMs": 2.89,
+            "userJoinMs": 2.08
+          },
+          "itemCount": 16
+        }
+      ]
+    },
+    "100": {
+      "summary": {
+        "count": 30,
+        "min": 17.16,
+        "median": 26.1,
+        "p95": 36.99,
+        "max": 55.74,
+        "avg": 27.71,
+        "body_bytes_median": 14742,
+        "items_median": 16,
+        "statuses": [
+          200
+        ],
+        "mongoQueryMs_median": 4.6,
+        "userJoinMs_median": 3.59
+      },
+      "samples": [
+        {
+          "ms": 17.160499999999956,
+          "status": 200,
+          "bytes": 14739,
+          "meta": {
+            "mongoQueryMs": 3,
+            "userJoinMs": 2.45
+          },
+          "itemCount": 16
+        },
+        {
+          "ms": 21.792500000000018,
+          "status": 200,
+          "bytes": 14741,
+          "meta": {
+            "mongoQueryMs": 4.17,
+            "userJoinMs": 3.3
+          },
+          "itemCount": 16
+        },
+        {
+          "ms": 25.263500000000022,
+          "status": 200,
+          "bytes": 14742,
+          "meta": {
+            "mongoQueryMs": 5.06,
+            "userJoinMs": 4.11
+          },
+          "itemCount": 16
+        },
+        {
+          "ms": 29.255699999999933,
+          "status": 200,
+          "bytes": 14742,
+          "meta": {
+            "mongoQueryMs": 6.81,
+            "userJoinMs": 4.66
+          },
+          "itemCount": 16
+        },
+        {
+          "ms": 55.74059999999986,
+          "status": 200,
+          "bytes": 14739,
+          "meta": {
+            "mongoQueryMs": 6,
+            "userJoinMs": 6.29
+          },
+          "itemCount": 16
+        },
+        {
+          "ms": 28.87850000000003,
+          "status": 200,
+          "bytes": 14742,
+          "meta": {
+            "mongoQueryMs": 5.59,
+            "userJoinMs": 4.33
+          },
+          "itemCount": 16
+        },
+        {
+          "ms": 28.576700000000073,
+          "status": 200,
+          "bytes": 14742,
+          "meta": {
+            "mongoQueryMs": 4.68,
+            "userJoinMs": 3.72
+          },
+          "itemCount": 16
+        },
+        {
+          "ms": 28.26610000000005,
+          "status": 200,
+          "bytes": 14742,
+          "meta": {
+            "mongoQueryMs": 4.96,
+            "userJoinMs": 4.12
+          },
+          "itemCount": 16
+        },
+        {
+          "ms": 29.782400000000052,
+          "status": 200,
+          "bytes": 14742,
+          "meta": {
+            "mongoQueryMs": 4.45,
+            "userJoinMs": 3.53
+          },
+          "itemCount": 16
+        },
+        {
+          "ms": 24.788900000000012,
+          "status": 200,
+          "bytes": 14742,
+          "meta": {
+            "mongoQueryMs": 4.97,
+            "userJoinMs": 3.01
+          },
+          "itemCount": 16
+        },
+        {
+          "ms": 28.17320000000018,
+          "status": 200,
+          "bytes": 14742,
+          "meta": {
+            "mongoQueryMs": 4.83,
+            "userJoinMs": 2.77
+          },
+          "itemCount": 16
+        },
+        {
+          "ms": 28.60979999999995,
+          "status": 200,
+          "bytes": 14742,
+          "meta": {
+            "mongoQueryMs": 4.91,
+            "userJoinMs": 3.85
+          },
+          "itemCount": 16
+        },
+        {
+          "ms": 26.033100000000104,
+          "status": 200,
+          "bytes": 14741,
+          "meta": {
+            "mongoQueryMs": 4.59,
+            "userJoinMs": 3.4
+          },
+          "itemCount": 16
+        },
+        {
+          "ms": 25.705600000000004,
+          "status": 200,
+          "bytes": 14741,
+          "meta": {
+            "mongoQueryMs": 3.61,
+            "userJoinMs": 2.9
+          },
+          "itemCount": 16
+        },
+        {
+          "ms": 22.346000000000004,
+          "status": 200,
+          "bytes": 14741,
+          "meta": {
+            "mongoQueryMs": 4.1,
+            "userJoinMs": 3.15
+          },
+          "itemCount": 16
+        },
+        {
+          "ms": 22.319500000000062,
+          "status": 200,
+          "bytes": 14742,
+          "meta": {
+            "mongoQueryMs": 3.76,
+            "userJoinMs": 2.95
+          },
+          "itemCount": 16
+        },
+        {
+          "ms": 29.4837,
+          "status": 200,
+          "bytes": 14742,
+          "meta": {
+            "mongoQueryMs": 4.76,
+            "userJoinMs": 3.77
+          },
+          "itemCount": 16
+        },
+        {
+          "ms": 28.754300000000057,
+          "status": 200,
+          "bytes": 14742,
+          "meta": {
+            "mongoQueryMs": 4.67,
+            "userJoinMs": 4.98
+          },
+          "itemCount": 16
+        },
+        {
+          "ms": 33.54300000000012,
+          "status": 200,
+          "bytes": 14742,
+          "meta": {
+            "mongoQueryMs": 6.88,
+            "userJoinMs": 5.61
+          },
+          "itemCount": 16
+        },
+        {
+          "ms": 38.239500000000135,
+          "status": 200,
+          "bytes": 14739,
+          "meta": {
+            "mongoQueryMs": 6,
+            "userJoinMs": 4.53
+          },
+          "itemCount": 16
+        },
+        {
+          "ms": 35.4534000000001,
+          "status": 200,
+          "bytes": 14742,
+          "meta": {
+            "mongoQueryMs": 4.48,
+            "userJoinMs": 3.64
+          },
+          "itemCount": 16
+        },
+        {
+          "ms": 23.772399999999834,
+          "status": 200,
+          "bytes": 14742,
+          "meta": {
+            "mongoQueryMs": 4.16,
+            "userJoinMs": 3.18
+          },
+          "itemCount": 16
+        },
+        {
+          "ms": 25.74980000000005,
+          "status": 200,
+          "bytes": 14741,
+          "meta": {
+            "mongoQueryMs": 4.6,
+            "userJoinMs": 4.88
+          },
+          "itemCount": 16
+        },
+        {
+          "ms": 25.173900000000003,
+          "status": 200,
+          "bytes": 14742,
+          "meta": {
+            "mongoQueryMs": 4.14,
+            "userJoinMs": 3.32
+          },
+          "itemCount": 16
+        },
+        {
+          "ms": 26.172000000000025,
+          "status": 200,
+          "bytes": 14742,
+          "meta": {
+            "mongoQueryMs": 4.32,
+            "userJoinMs": 3.37
+          },
+          "itemCount": 16
+        },
+        {
+          "ms": 26.61310000000003,
+          "status": 200,
+          "bytes": 14742,
+          "meta": {
+            "mongoQueryMs": 5.16,
+            "userJoinMs": 4.11
+          },
+          "itemCount": 16
+        },
+        {
+          "ms": 25.354100000000017,
+          "status": 200,
+          "bytes": 14742,
+          "meta": {
+            "mongoQueryMs": 4.03,
+            "userJoinMs": 3.19
+          },
+          "itemCount": 16
+        },
+        {
+          "ms": 23.881199999999808,
+          "status": 200,
+          "bytes": 14739,
+          "meta": {
+            "mongoQueryMs": 4,
+            "userJoinMs": 3.18
+          },
+          "itemCount": 16
+        },
+        {
+          "ms": 23.740499999999884,
+          "status": 200,
+          "bytes": 14741,
+          "meta": {
+            "mongoQueryMs": 4.1,
+            "userJoinMs": 3.22
+          },
+          "itemCount": 16
+        },
+        {
+          "ms": 22.64780000000019,
+          "status": 200,
+          "bytes": 14742,
+          "meta": {
+            "mongoQueryMs": 3.78,
+            "userJoinMs": 4.05
+          },
+          "itemCount": 16
+        }
+      ]
+    }
+  },
+  "n1_vs_batch": {
+    "ids": [
+      "7534509078651867136",
+      "7534508986024857600",
+      "7534508980781977600",
+      "7534508975350353920",
+      "7534508855321956352",
+      "7534508849324101632",
+      "7534508842088927232",
+      "7534508832798543872",
+      "7534508820567953408",
+      "7534505825906200576"
+    ],
+    "rounds": 10,
+    "batch_median_ms": 2.41,
+    "loop_median_ms": 21.73,
+    "ratio": 9.04,
+    "batch_runs": [
+      {
+        "ms": 13.23,
+        "count": 0
+      },
+      {
+        "ms": 3.42,
+        "count": 0
+      },
+      {
+        "ms": 2.18,
+        "count": 0
+      },
+      {
+        "ms": 1.8,
+        "count": 0
+      },
+      {
+        "ms": 1.78,
+        "count": 0
+      },
+      {
+        "ms": 2.44,
+        "count": 0
+      },
+      {
+        "ms": 2.48,
+        "count": 0
+      },
+      {
+        "ms": 2.37,
+        "count": 0
+      },
+      {
+        "ms": 4.07,
+        "count": 0
+      },
+      {
+        "ms": 2.19,
+        "count": 0
+      }
+    ],
+    "loop_runs": [
+      {
+        "ms": 40.58,
+        "found": 0
+      },
+      {
+        "ms": 23.97,
+        "found": 0
+      },
+      {
+        "ms": 18.27,
+        "found": 0
+      },
+      {
+        "ms": 18.47,
+        "found": 0
+      },
+      {
+        "ms": 20.72,
+        "found": 0
+      },
+      {
+        "ms": 28.53,
+        "found": 0
+      },
+      {
+        "ms": 21.61,
+        "found": 0
+      },
+      {
+        "ms": 21.85,
+        "found": 0
+      },
+      {
+        "ms": 24.92,
+        "found": 0
+      },
+      {
+        "ms": 19.79,
+        "found": 0
+      }
+    ],
+    "note": "batch = find({documentId:{$in:ids}}); loop = 逐个 findOne；各 10 轮取中位数"
+  }
+}
