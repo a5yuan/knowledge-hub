@@ -7,7 +7,7 @@ import {
     NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Brackets, IsNull, Repository } from 'typeorm';
+import { Brackets, In, IsNull, Repository } from 'typeorm';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { ConfigService } from '@nestjs/config';
@@ -376,7 +376,7 @@ export class DocumentService {
             // In([]) 在 TypeORM 中生成 IN (NULL) 恒假条件，这里显式短路，语义更清晰
             // （与 17 号工单的 N+1/空集处理同一坑）
             if (peers.length === 0) {
-                return { items: [], total: 0, page, pageSize };
+                return { items: [], total: 0, page, pageSize, _meta: emptyListMeta() };
             }
             qb.andWhere('d.author_id IN (:...deptAuthorIds)', {
                 deptAuthorIds: peers.map((p) => String(p.id)),
@@ -419,11 +419,68 @@ export class DocumentService {
             .getManyAndCount();
         // 17 号工单：标签由关联表得出（绝不解析 tags 串）；一次 SQL 覆盖整页，避免 N+1
         const tagMap = await this.tagsService.getTagIdsByDocuments(items.map((d) => d.id));
+        /**
+         * 列表补前端三列（文件类型 / 上传人 / 解析状态）所需的批量查询。
+         *
+         * 关键约束：**整页一次查询，禁止 N+1**。一页最多 100 条，逐条 findOne 会把
+         * 列表接口从百毫秒级拖到秒级；这里两条查询都按 `$in` / `In(ids)` 一次取全，
+         * 且并发执行。`_meta` 分别记录两条查询的耗时（毫秒），供 A/B（批量 vs 循环）对比。
+         *
+         * - 文件类型 / 解析状态：Mongo `document_content`（camelCase `documentId`，雪花ID字符串）
+         * - 上传人：PG `kh_user`（`kh_document.author_id` → `kh_user.username`，real_name 优先）
+         */
+        const ids = items.map((d) => String(d.id));
+        const authorIds = [
+            ...new Set(items.map((d) => d.author_id).filter((id): id is string => !!id)),
+        ];
+        const [contents, users] = await Promise.all([
+            timeIt(async () => {
+                if (ids.length === 0) return [] as DocumentContentLite[];
+                return await this.contentModel
+                    .find({ documentId: { $in: ids }, deleted: false })
+                    .select({ documentId: 1, parse_state: 1, source_file_name: 1, format: 1 })
+                    .lean<DocumentContentLite[]>();
+            }),
+            timeIt(async () => {
+                if (authorIds.length === 0) return [] as KhUserMinimal[];
+                return await this.userRepo.find({
+                    where: { id: In(authorIds) },
+                    select: { id: true, username: true, real_name: true },
+                });
+            }),
+        ]);
+        const mongoQueryMs = contents.ms;
+        const userJoinMs = users.ms;
+        const contentById = new Map(contents.value.map((c) => [String(c.documentId), c]));
+        // 显示名优先 real_name（真实姓名），缺失则回落 username（登录名，必非空）
+        const nameById = new Map(
+            users.value.map((u) => [String(u.id), u.real_name?.trim() || u.username]),
+        );
         return {
-            items: items.map((d) => ({ ...d, tag_ids: tagMap.get(String(d.id)) ?? [] })),
+            items: items.map((d) => {
+                const content = contentById.get(String(d.id));
+                const ownerName = d.author_id
+                    ? (nameById.get(String(d.author_id)) ?? null)
+                    : null;
+                return {
+                    ...d,
+                    tag_ids: tagMap.get(String(d.id)) ?? [],
+                    // 优先按原始文件名取扩展名；在线创建 / 无文件名的文档回退用 content.format
+                    // （format=markdown → md），否则这三列在“在线文档”上又会是空的
+                    file_type:
+                        fileTypeFromFileName(content?.source_file_name) ??
+                        formatToFileType(content?.format),
+                    owner_name: ownerName,
+                    parse_state: content?.parse_state ?? null,
+                };
+            }),
             total,
             page,
             pageSize,
+            _meta: {
+                mongoQueryMs: roundMs(mongoQueryMs),
+                userJoinMs: roundMs(userJoinMs),
+            },
         };
     }
 
@@ -1220,4 +1277,73 @@ function describeDocumentChanges(
         parts.push(`修改${label}`);
     }
     return parts;
+}
+
+// ---------- 列表补字段（文件类型 / 上传人 / 解析状态）辅助，文件级工具，不参与 DI ----------
+
+/** 列表批量查询 Mongo `document_content` 时只取这三个字段 */
+interface DocumentContentLite {
+    documentId: string;
+    parse_state?: string;
+    source_file_name?: string;
+    /** 正文格式（当前库内全是 markdown）；无原始文件名的在线文档靠它推文件类型 */
+    format?: string;
+}
+
+/** Mongo `content.format` → 列表「文件类型」列用的扩展名；不认识的格式返回 null */
+export function formatToFileType(format: string | null | undefined): string | null {
+    switch (format?.trim().toLowerCase()) {
+        case 'markdown':
+        case 'md':
+            return 'md';
+        case 'text':
+        case 'txt':
+        case 'plain':
+            return 'txt';
+        case 'html':
+            return 'html';
+        default:
+            return null;
+    }
+}
+
+/** 列表批量 join PG `kh_user` 时只取这三个字段 */
+interface KhUserMinimal {
+    id: string;
+    username: string;
+    real_name: string | null;
+}
+
+/** 测一次异步查询的耗时（毫秒，高精度时钟），供 `_meta` 的 A/B 对比 */
+async function timeIt<T>(run: () => Promise<T>): Promise<{ value: T; ms: number }> {
+    const start = performance.now();
+    const value = await run();
+    return { value, ms: performance.now() - start };
+}
+
+/** 耗时保留两位小数，响应里可直接对比 */
+function roundMs(ms: number): number {
+    return Math.round(ms * 100) / 100;
+}
+
+/** 空结果页也带同一形状的 `_meta`，避免前端 / A/B 脚本判空时类型不一致 */
+function emptyListMeta(): { mongoQueryMs: number; userJoinMs: number } {
+    return { mongoQueryMs: 0, userJoinMs: 0 };
+}
+
+/**
+ * 由原始文件名推导文件类型（小写、无点）。
+ * - `钢铁行业数字化转型实施指南.pdf` → `pdf`
+ * - `.PDF` 大小写不敏感 → `pdf`
+ * - 无扩展名 / 空文件名 / 点开头（`.gitignore`）/ 点结尾 → null
+ * - 在线文档没有 `source_file_name` → null
+ */
+export function fileTypeFromFileName(name: string | null | undefined): string | null {
+    const trimmed = name?.trim();
+    if (!trimmed) return null;
+    const dot = trimmed.lastIndexOf('.');
+    if (dot <= 0 || dot === trimmed.length - 1) return null;
+    const ext = trimmed.slice(dot + 1).toLowerCase();
+    // 扩展名里混进路径分隔符说明这不是常规文件名，按无类型处理
+    return /[\\/]/.test(ext) ? null : ext;
 }
